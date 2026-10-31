@@ -1,0 +1,9 @@
+[project]
+name = "hfec"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = ["integration: starts real sender/receiver processes (a few seconds each)"]

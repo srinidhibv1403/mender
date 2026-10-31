@@ -1,0 +1,61 @@
+# Loss-Adaptive, Deadline-Aware Hybrid FEC/ARQ for Real-Time Streams over UDP
+
+Network Programming AAT (23CS7PCNWP), B.M.S. College of Engineering.
+
+Live media/sensor frames are sent over UDP with a playout deadline. The system combines
+forward error correction (Reed–Solomon / XOR parity, interleaved across frames) and
+NACK-based retransmission. It picks per packet whichever recovery still meets the deadline,
+and sizes the FEC from an online Gilbert–Elliott burst-loss estimate and an analytical
+RTT/deadline model.
+
+## Status
+| Stage | Content | State |
+|---|---|---|
+| 0 | scaffold, high-resolution clock | done |
+| 1 | packet format, plain UDP sender/receiver, playout deadline metrics | done |
+| 2 | impairment proxy (Bernoulli / Gilbert–Elliott loss, delay, jitter) | – |
+| 3 | FEC codec (GF(256), XOR, Reed–Solomon), fixed-FEC mode | – |
+| 4 | feedback, ARQ with deadline check, recovery engine | – |
+| 5 | GE estimator, analytical model, adaptive controller, Bolot baseline | – |
+| 6 | metrics, experiment runner, plots | – |
+| 7 | control/metrics API (see `API.md`), test page | – |
+| 8–9 | experiments, report material | – |
+
+## Setup (Windows, Python 3.11)
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+## Run
+```powershell
+# unit + integration tests
+python -m pytest
+
+# one run: sender -> receiver over loopback, results in results/<name>/
+python -m experiments.run_one --mode plain --duration-s 10 --deadline-ms 150
+
+# or start the two processes by hand
+python -m hfec.receiver --listen 127.0.0.1:50000
+python -m hfec.sender --dest 127.0.0.1:50000 --duration-s 10
+
+# check timer accuracy on this machine
+python scripts/timer_check.py
+```
+
+## Layout
+```
+hfec/         core package: protocol, clock, net, source, sender, receiver, metrics (+ fec, proxy, ... in later stages)
+experiments/  run_one.py (one run), sweeps and plotting (later stages)
+api/          control/metrics server and test page (stage 7)
+tests/        pytest suite
+scripts/      helper scripts
+report/       figures, tables, diagrams and chapter notes for the report
+API.md        JSON interface for the frontend
+```
+
+## Timing note (Windows)
+asyncio's default clock on Windows is `GetTickCount64` (15.6 ms resolution), so a 2 ms sleep takes
+~16 ms. All processes run on `hfec.clock.PreciseLoop` (a `perf_counter` clock plus `timeBeginPeriod(1)`),
+which brings the sleep error down to about 0.5 ms (p50) and 1.2 ms (p95). `scripts/timer_check.py` shows both.
