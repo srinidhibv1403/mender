@@ -1,0 +1,41 @@
+\begin{table}[ht]
+\centering
+\small
+\caption{Main results: mean $\pm$ 95\% CI over seeds}
+\begin{tabular}{lllllllll}
+\hline
+scenario & mode & on-time pkts (\%) & on-time frames (\%) & overhead (\%) & p95 latency (ms) & jitter (ms) & goodput (kb/s) & useless retx \\
+\hline
+5\% random, RTT 50, D 150 & Hybrid (ours) & 99.73 $\pm$ 0.11 & 98.1 $\pm$ 0.7 & 6.2 $\pm$ 0.4 & 53 $\pm$ 17 & 4.1 $\pm$ 0.3 & 1995 $\pm$ 2 & 4 $\pm$ 3 \\
+5\% random, RTT 50, D 150 & Adaptive FEC (Bolot) & 99.72 $\pm$ 0.24 & 98.8 $\pm$ 1.1 & 20.2 $\pm$ 1.1 & 48 $\pm$ 1 & 4.3 $\pm$ 0.6 & 1994 $\pm$ 5 & 0 \\
+5\% random, RTT 50, D 150 & Fixed FEC RS(10,12) & 99.48 $\pm$ 0.25 & 97.6 $\pm$ 1.1 & 20.5 $\pm$ 0.0 & 45 $\pm$ 1 & 4.1 $\pm$ 0.6 & 1990 $\pm$ 5 & 0 \\
+5\% random, RTT 50, D 150 & ARQ (naive NACK) & 99.77 $\pm$ 0.09 & 98.4 $\pm$ 0.6 & 5.4 $\pm$ 0.4 & 65 $\pm$ 21 & 4.2 $\pm$ 0.6 & 1995 $\pm$ 2 & 10 $\pm$ 4 \\
+5\% random, RTT 50, D 150 & Plain UDP & 94.90 $\pm$ 0.38 & 69.1 $\pm$ 1.3 & 0.0 & 42 $\pm$ 0 & 4.0 $\pm$ 0.2 & 1898 $\pm$ 8 & 0 \\
+5\% burst, RTT 50, D 150 & Hybrid (ours) & 99.33 $\pm$ 0.18 & 98.2 $\pm$ 0.4 & 14.6 $\pm$ 9.2 & 66 $\pm$ 20 & 3.9 $\pm$ 0.6 & 1987 $\pm$ 4 & 10 $\pm$ 11 \\
+5\% burst, RTT 50, D 150 & Adaptive FEC (Bolot) & 95.84 $\pm$ 0.79 & 91.5 $\pm$ 1.7 & 21.8 $\pm$ 3.3 & 46 $\pm$ 1 & 4.3 $\pm$ 1.4 & 1917 $\pm$ 16 & 0 \\
+5\% burst, RTT 50, D 150 & Fixed FEC RS(10,12) & 95.55 $\pm$ 0.98 & 90.2 $\pm$ 2.6 & 20.5 & 44 $\pm$ 0 & 4.2 $\pm$ 0.5 & 1911 $\pm$ 19 & 0 \\
+5\% burst, RTT 50, D 150 & ARQ (naive NACK) & 99.29 $\pm$ 0.36 & 98.4 $\pm$ 0.5 & 6.0 $\pm$ 1.1 & 85 $\pm$ 22 & 3.9 $\pm$ 0.3 & 1986 $\pm$ 7 & 31 $\pm$ 14 \\
+5\% burst, RTT 50, D 150 & Plain UDP & 94.20 $\pm$ 1.16 & 85.9 $\pm$ 1.9 & 0.0 & 42 $\pm$ 0 & 3.8 $\pm$ 0.3 & 1884 $\pm$ 23 & 0 \\
+10\% burst, RTT 50, D 150 & Hybrid (ours) & 98.79 $\pm$ 0.17 & 95.7 $\pm$ 0.9 & 71.5 $\pm$ 5.5 & 69 $\pm$ 2 & 4.0 $\pm$ 0.5 & 1976 $\pm$ 3 & 140 $\pm$ 21 \\
+10\% burst, RTT 50, D 150 & Adaptive FEC (Bolot) & 93.98 $\pm$ 0.83 & 88.2 $\pm$ 1.6 & 36.2 $\pm$ 2.5 & 52 $\pm$ 1 & 4.2 $\pm$ 0.7 & 1879 $\pm$ 17 & 0 \\
+10\% burst, RTT 50, D 150 & Fixed FEC RS(10,12) & 91.03 $\pm$ 0.67 & 80.7 $\pm$ 1.7 & 20.5 & 44 $\pm$ 0 & 4.0 $\pm$ 0.8 & 1821 $\pm$ 13 & 0 \\
+10\% burst, RTT 50, D 150 & ARQ (naive NACK) & 98.15 $\pm$ 0.66 & 94.6 $\pm$ 1.1 & 12.1 $\pm$ 1.3 & 118 $\pm$ 5 & 4.0 $\pm$ 0.9 & 1963 $\pm$ 13 & 80 $\pm$ 28 \\
+10\% burst, RTT 50, D 150 & Plain UDP & 89.08 $\pm$ 1.18 & 74.2 $\pm$ 2.3 & 0.0 & 42 $\pm$ 0 & 4.4 $\pm$ 1.0 & 1781 $\pm$ 24 & 0 \\
+5\% burst, RTT 150, D 150 & Hybrid (ours) & 97.81 $\pm$ 0.80 & 95.3 $\pm$ 1.7 & 81.1 $\pm$ 17.4 & 95 $\pm$ 1 & 4.3 $\pm$ 0.6 & 1956 $\pm$ 16 & 0 \\
+5\% burst, RTT 150, D 150 & Adaptive FEC (Bolot) & 95.62 $\pm$ 0.76 & 90.0 $\pm$ 1.6 & 25.9 $\pm$ 4.3 & 94 $\pm$ 0 & 4.0 $\pm$ 0.4 & 1912 $\pm$ 15 & 0 \\
+5\% burst, RTT 150, D 150 & Fixed FEC RS(10,12) & 95.53 $\pm$ 0.97 & 90.1 $\pm$ 2.6 & 20.5 & 94 $\pm$ 0 & 4.4 $\pm$ 0.5 & 1911 $\pm$ 19 & 0 \\
+5\% burst, RTT 150, D 150 & ARQ (naive NACK) & 94.25 $\pm$ 1.05 & 85.9 $\pm$ 1.9 & 6.1 $\pm$ 1.2 & 214 $\pm$ 78 & 4.2 $\pm$ 0.3 & 1885 $\pm$ 21 & 244 $\pm$ 45 \\
+5\% burst, RTT 150, D 150 & Plain UDP & 94.20 $\pm$ 1.16 & 85.9 $\pm$ 1.9 & 0.0 & 93 $\pm$ 0 & 3.9 $\pm$ 0.1 & 1884 $\pm$ 23 & 0 \\
+5\% burst, RTT 50, D 100 & Hybrid (ours) & 98.10 $\pm$ 0.65 & 96.0 $\pm$ 1.4 & 82.0 $\pm$ 17.5 & 45 $\pm$ 1 & 3.7 $\pm$ 0.5 & 1962 $\pm$ 13 & 11 $\pm$ 6 \\
+5\% burst, RTT 50, D 100 & Adaptive FEC (Bolot) & 95.71 $\pm$ 0.67 & 90.8 $\pm$ 1.1 & 27.3 $\pm$ 4.3 & 44 $\pm$ 0 & 4.1 $\pm$ 0.7 & 1914 $\pm$ 13 & 0 \\
+5\% burst, RTT 50, D 100 & Fixed FEC RS(10,12) & 95.41 $\pm$ 1.13 & 90.3 $\pm$ 2.3 & 21.9 & 44 $\pm$ 0 & 3.8 $\pm$ 0.5 & 1908 $\pm$ 23 & 0 \\
+5\% burst, RTT 50, D 100 & ARQ (naive NACK) & 96.38 $\pm$ 1.12 & 91.8 $\pm$ 2.2 & 6.0 $\pm$ 1.1 & 84 $\pm$ 23 & 3.9 $\pm$ 0.2 & 1928 $\pm$ 22 & 152 $\pm$ 47 \\
+5\% burst, RTT 50, D 100 & Plain UDP & 94.20 $\pm$ 1.16 & 85.9 $\pm$ 1.9 & 0.0 & 42 $\pm$ 0 & 3.8 $\pm$ 0.2 & 1884 $\pm$ 23 & 0 \\
+5\% burst, RTT 150, D 300 & Hybrid (ours) & 99.15 $\pm$ 0.37 & 97.8 $\pm$ 1.0 & 11.4 $\pm$ 4.9 & 164 $\pm$ 83 & 4.2 $\pm$ 0.5 & 1983 $\pm$ 7 & 10 $\pm$ 10 \\
+5\% burst, RTT 150, D 300 & Adaptive FEC (Bolot) & 95.87 $\pm$ 0.97 & 91.5 $\pm$ 1.8 & 21.5 $\pm$ 3.0 & 96 $\pm$ 1 & 3.9 $\pm$ 0.5 & 1917 $\pm$ 19 & 0 \\
+5\% burst, RTT 150, D 300 & Fixed FEC RS(10,12) & 95.55 $\pm$ 0.98 & 90.2 $\pm$ 2.6 & 20.5 & 94 $\pm$ 0 & 4.4 $\pm$ 0.3 & 1911 $\pm$ 19 & 0 \\
+5\% burst, RTT 150, D 300 & ARQ (naive NACK) & 99.27 $\pm$ 0.33 & 98.2 $\pm$ 0.5 & 6.1 $\pm$ 1.2 & 214 $\pm$ 78 & 4.4 $\pm$ 0.8 & 1985 $\pm$ 7 & 34 $\pm$ 15 \\
+5\% burst, RTT 150, D 300 & Plain UDP & 94.20 $\pm$ 1.16 & 85.9 $\pm$ 1.9 & 0.0 & 93 $\pm$ 0 & 3.9 $\pm$ 0.1 & 1884 $\pm$ 23 & 0 \\
+\hline
+\end{tabular}
+\end{table}

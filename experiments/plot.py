@@ -26,6 +26,8 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 
+from experiments.check_runs import MAX_LATENCY_MS, MAX_TIMER_LATE_MS  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 RESULTS = ROOT / "results"
 FIG = ROOT / "report" / "figures"
@@ -78,10 +80,19 @@ def save(fig, name: str) -> None:
 
 
 def load(exp: str) -> pd.DataFrame | None:
+    """Run summaries of an experiment, without runs whose timing was disturbed (see check_runs)."""
     path = RESULTS / exp / "summary.csv"
     if not path.exists():
         return None
-    return pd.read_csv(path)
+    df = pd.read_csv(path)
+    bad = pd.Series(False, index=df.index)
+    if "channel.release_lateness_p95_ms" in df:
+        bad |= df["channel.release_lateness_p95_ms"] > MAX_TIMER_LATE_MS
+    if "latency_ms.max" in df:
+        bad |= df["latency_ms.max"] > MAX_LATENCY_MS
+    if bad.any():
+        print(f"{exp}: ignoring {int(bad.sum())} disturbed run(s)")
+    return df[~bad]
 
 
 def ci95(values) -> tuple[float, float]:
@@ -582,9 +593,12 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description="Make report figures and tables")
     ap.add_argument("--only", nargs="*", help="figure/table ids, e.g. F8 T3")
     ap.add_argument("--expA", default="expA_loss")
+    ap.add_argument("--expB", default="expB_rtt_deadline")
+    ap.add_argument("--expC", default="expC_adapt")
+    ap.add_argument("--expE", default="expE_ablation")
     args = ap.parse_args(argv)
     style()
-    a_df, b_df, c_df, e_df = load(args.expA), load("expB_rtt_deadline"), load("expC_adapt"), load("expE_ablation")
+    a_df, b_df, c_df, e_df = load(args.expA), load(args.expB), load(args.expC), load(args.expE)
     want = lambda k: not args.only or k in args.only  # noqa: E731
     if want("F5"):
         f5_proxy_validation()

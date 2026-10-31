@@ -47,7 +47,8 @@ from hfec.config import FecCfg, StreamCfg
 PATH_KNOBS = ("loss_pct", "burst", "burst_len", "rtt_ms", "jitter_ms", "reorder", "rev_loss_pct")
 STREAM_FIELDS = {f.name for f in fields(StreamCfg)}
 FEC_FIELDS = {f.name for f in fields(FecCfg)}
-BASE_PORT = 51000
+# below Windows' dynamic port range (49152-65535): ports there can be taken by other programs at any time
+BASE_PORT = 41000
 PORT_STRIDE = 10
 
 

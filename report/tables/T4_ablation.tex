@@ -1,0 +1,51 @@
+\begin{table}[ht]
+\centering
+\small
+\caption{Ablation of the hybrid: mean $\pm$ 95\% CI over seeds}
+\begin{tabular}{lllllllll}
+\hline
+scenario & mode & on-time pkts (\%) & on-time frames (\%) & overhead (\%) & p95 latency (ms) & jitter (ms) & goodput (kb/s) & useless retx \\
+\hline
+5\% burst, RTT 50, D 150 & Hybrid (ours) & 99.21 $\pm$ 0.95 & 97.9 $\pm$ 1.6 & 23.8 $\pm$ 32.1 & 51 $\pm$ 16 & 4.2 $\pm$ 0.6 & 1984 $\pm$ 19 & 28 $\pm$ 45 \\
+5\% burst, RTT 50, D 150 & Hybrid, no burst model & 99.13 $\pm$ 0.80 & 98.2 $\pm$ 1.7 & 8.3 $\pm$ 5.6 & 65 $\pm$ 57 & 3.9 $\pm$ 1.0 & 1983 $\pm$ 16 & 6 $\pm$ 11 \\
+5\% burst, RTT 50, D 150 & Hybrid, no interleaving & 99.10 $\pm$ 1.09 & 97.8 $\pm$ 2.3 & 23.6 $\pm$ 32.3 & 49 $\pm$ 10 & 4.0 $\pm$ 0.4 & 1982 $\pm$ 22 & 26 $\pm$ 46 \\
+5\% burst, RTT 50, D 150 & Fixed FEC + deadline ARQ & 99.12 $\pm$ 0.94 & 97.4 $\pm$ 2.7 & 24.5 $\pm$ 2.2 & 52 $\pm$ 21 & 4.4 $\pm$ 0.3 & 1982 $\pm$ 19 & 45 $\pm$ 21 \\
+5\% burst, RTT 50, D 150 & Deadline-aware ARQ & 99.02 $\pm$ 0.46 & 97.8 $\pm$ 0.5 & 4.6 $\pm$ 2.4 & 64 $\pm$ 58 & 3.7 $\pm$ 1.3 & 1980 $\pm$ 9 & 0 \\
+5\% burst, RTT 50, D 300 & Hybrid (ours) & 100.00 & 100.0 & 6.9 $\pm$ 3.0 & 84 $\pm$ 61 & 4.1 $\pm$ 1.5 & 2000 & 2 $\pm$ 1 \\
+5\% burst, RTT 50, D 300 & Hybrid, no burst model & 100.00 & 100.0 & 6.9 $\pm$ 3.0 & 83 $\pm$ 58 & 4.4 $\pm$ 1.3 & 2000 & 2 \\
+5\% burst, RTT 50, D 300 & Hybrid, no interleaving & 100.00 & 100.0 & 6.9 $\pm$ 2.9 & 83 $\pm$ 62 & 4.3 $\pm$ 1.6 & 2000 & 2 $\pm$ 4 \\
+5\% burst, RTT 50, D 300 & Fixed FEC + deadline ARQ & 99.98 $\pm$ 0.06 & 99.9 $\pm$ 0.2 & 24.2 $\pm$ 1.7 & 74 $\pm$ 57 & 3.7 $\pm$ 1.1 & 1999 $\pm$ 1 & 2 $\pm$ 5 \\
+5\% burst, RTT 50, D 300 & Deadline-aware ARQ & 100.00 & 100.0 & 5.7 $\pm$ 2.7 & 83 $\pm$ 60 & 3.9 $\pm$ 0.4 & 2000 & 2 $\pm$ 4 \\
+5\% burst, RTT 120, D 150 & Hybrid (ours) & 98.24 $\pm$ 0.16 & 96.1 $\pm$ 1.3 & 96.2 $\pm$ 1.7 & 81 $\pm$ 1 & 4.7 $\pm$ 2.5 & 1965 $\pm$ 3 & 0 \\
+5\% burst, RTT 120, D 150 & Hybrid, no burst model & 95.63 $\pm$ 1.94 & 91.4 $\pm$ 3.5 & 24.3 $\pm$ 8.9 & 79 $\pm$ 1 & 4.0 $\pm$ 1.5 & 1912 $\pm$ 39 & 0 \\
+5\% burst, RTT 120, D 150 & Hybrid, no interleaving & 98.29 $\pm$ 0.60 & 96.6 $\pm$ 0.9 & 96.3 $\pm$ 1.7 & 81 $\pm$ 0 & 3.6 $\pm$ 0.3 & 1966 $\pm$ 12 & 0 \\
+5\% burst, RTT 120, D 150 & Fixed FEC + deadline ARQ & 95.44 $\pm$ 2.22 & 91.0 $\pm$ 4.9 & 20.5 & 79 $\pm$ 0 & 4.3 $\pm$ 0.5 & 1909 $\pm$ 44 & 0 \\
+5\% burst, RTT 120, D 150 & Deadline-aware ARQ & 94.48 $\pm$ 2.72 & 88.9 $\pm$ 4.0 & 0.0 & 77 $\pm$ 0 & 4.1 $\pm$ 0.5 & 1890 $\pm$ 55 & 0 \\
+5\% burst, RTT 120, D 300 & Hybrid (ours) & 99.69 $\pm$ 0.67 & 99.3 $\pm$ 1.6 & 12.0 $\pm$ 11.0 & 132 $\pm$ 138 & 3.7 $\pm$ 0.6 & 1994 $\pm$ 13 & 8 $\pm$ 17 \\
+5\% burst, RTT 120, D 300 & Hybrid, no burst model & 99.62 $\pm$ 0.80 & 99.2 $\pm$ 1.4 & 7.9 $\pm$ 4.1 & 159 $\pm$ 153 & 4.2 $\pm$ 1.7 & 1992 $\pm$ 16 & 5 $\pm$ 6 \\
+5\% burst, RTT 120, D 300 & Hybrid, no interleaving & 99.70 $\pm$ 0.67 & 99.3 $\pm$ 1.4 & 12.0 $\pm$ 11.1 & 136 $\pm$ 141 & 3.9 $\pm$ 1.9 & 1994 $\pm$ 13 & 10 $\pm$ 14 \\
+5\% burst, RTT 120, D 300 & Fixed FEC + deadline ARQ & 99.77 $\pm$ 0.30 & 99.3 $\pm$ 0.4 & 24.6 $\pm$ 2.6 & 127 $\pm$ 136 & 4.5 $\pm$ 1.4 & 1995 $\pm$ 6 & 30 $\pm$ 23 \\
+5\% burst, RTT 120, D 300 & Deadline-aware ARQ & 99.61 $\pm$ 0.80 & 99.1 $\pm$ 1.7 & 5.3 $\pm$ 2.0 & 162 $\pm$ 146 & 3.8 $\pm$ 1.0 & 1992 $\pm$ 16 & 0 \\
+10\% burst, RTT 50, D 150 & Hybrid (ours) & 98.17 $\pm$ 1.00 & 94.7 $\pm$ 1.2 & 80.5 $\pm$ 4.0 & 82 $\pm$ 31 & 4.0 $\pm$ 0.3 & 1963 $\pm$ 20 & 140 $\pm$ 11 \\
+10\% burst, RTT 50, D 150 & Hybrid, no burst model & 97.73 $\pm$ 1.35 & 94.8 $\pm$ 3.1 & 31.8 $\pm$ 4.4 & 101 $\pm$ 8 & 4.2 $\pm$ 0.7 & 1955 $\pm$ 27 & 75 $\pm$ 24 \\
+10\% burst, RTT 50, D 150 & Hybrid, no interleaving & 98.32 $\pm$ 0.45 & 94.9 $\pm$ 1.3 & 81.6 $\pm$ 6.5 & 91 $\pm$ 5 & 3.9 $\pm$ 0.3 & 1966 $\pm$ 9 & 139 $\pm$ 42 \\
+10\% burst, RTT 50, D 150 & Fixed FEC + deadline ARQ & 97.65 $\pm$ 0.98 & 95.2 $\pm$ 3.0 & 28.7 $\pm$ 1.1 & 102 $\pm$ 11 & 3.9 $\pm$ 0.9 & 1953 $\pm$ 19 & 85 $\pm$ 18 \\
+10\% burst, RTT 50, D 150 & Deadline-aware ARQ & 97.22 $\pm$ 1.43 & 94.1 $\pm$ 2.4 & 8.6 $\pm$ 1.4 & 107 $\pm$ 5 & 4.8 $\pm$ 1.7 & 1945 $\pm$ 29 & 0 $\pm$ 1 \\
+10\% burst, RTT 50, D 300 & Hybrid (ours) & 99.98 $\pm$ 0.07 & 99.9 $\pm$ 0.2 & 12.6 $\pm$ 2.9 & 125 $\pm$ 13 & 4.0 $\pm$ 1.0 & 2000 $\pm$ 1 & 4 $\pm$ 10 \\
+10\% burst, RTT 50, D 300 & Hybrid, no burst model & 99.95 $\pm$ 0.12 & 99.7 $\pm$ 0.9 & 12.5 $\pm$ 2.6 & 126 $\pm$ 13 & 4.3 $\pm$ 0.3 & 1999 $\pm$ 2 & 4 $\pm$ 7 \\
+10\% burst, RTT 50, D 300 & Hybrid, no interleaving & 99.96 $\pm$ 0.12 & 99.8 $\pm$ 0.4 & 12.7 $\pm$ 3.2 & 125 $\pm$ 9 & 3.9 $\pm$ 1.1 & 1999 $\pm$ 2 & 8 $\pm$ 17 \\
+10\% burst, RTT 50, D 300 & Fixed FEC + deadline ARQ & 99.91 $\pm$ 0.07 & 99.6 $\pm$ 0.2 & 29.2 $\pm$ 3.4 & 125 $\pm$ 17 & 4.0 $\pm$ 1.3 & 1998 $\pm$ 1 & 12 $\pm$ 13 \\
+10\% burst, RTT 50, D 300 & Deadline-aware ARQ & 99.97 $\pm$ 0.09 & 99.8 $\pm$ 0.4 & 11.6 $\pm$ 2.1 & 125 $\pm$ 11 & 3.9 $\pm$ 0.1 & 1999 $\pm$ 2 & 3 $\pm$ 8 \\
+10\% burst, RTT 120, D 150 & Hybrid (ours) & 95.79 $\pm$ 0.39 & 90.6 $\pm$ 1.7 & 96.5 $\pm$ 0.2 & 81 $\pm$ 1 & 4.0 $\pm$ 0.5 & 1916 $\pm$ 8 & 0 \\
+10\% burst, RTT 120, D 150 & Hybrid, no burst model & 92.59 $\pm$ 3.20 & 86.4 $\pm$ 6.3 & 41.7 $\pm$ 4.1 & 82 $\pm$ 1 & 4.4 $\pm$ 1.6 & 1852 $\pm$ 64 & 0 \\
+10\% burst, RTT 120, D 150 & Hybrid, no interleaving & 95.33 $\pm$ 0.82 & 90.5 $\pm$ 1.7 & 96.6 $\pm$ 0.0 & 81 $\pm$ 0 & 4.7 $\pm$ 3.6 & 1906 $\pm$ 16 & 0 \\
+10\% burst, RTT 120, D 150 & Fixed FEC + deadline ARQ & 90.63 $\pm$ 2.08 & 82.5 $\pm$ 5.4 & 20.5 & 79 $\pm$ 0 & 3.9 $\pm$ 0.3 & 1812 $\pm$ 41 & 0 \\
+10\% burst, RTT 120, D 150 & Deadline-aware ARQ & 89.33 $\pm$ 2.07 & 79.6 $\pm$ 1.0 & 0.0 & 77 $\pm$ 0 & 3.8 $\pm$ 0.3 & 1786 $\pm$ 42 & 0 \\
+10\% burst, RTT 120, D 300 & Hybrid (ours) & 98.94 $\pm$ 0.52 & 97.1 $\pm$ 0.6 & 68.9 $\pm$ 29.1 & 152 $\pm$ 111 & 3.7 $\pm$ 0.9 & 1979 $\pm$ 10 & 159 $\pm$ 81 \\
+10\% burst, RTT 120, D 300 & Hybrid, no burst model & 98.81 $\pm$ 0.43 & 97.0 $\pm$ 1.4 & 28.9 $\pm$ 6.2 & 221 $\pm$ 25 & 4.0 $\pm$ 1.8 & 1976 $\pm$ 8 & 89 $\pm$ 50 \\
+10\% burst, RTT 120, D 300 & Hybrid, no interleaving & 99.00 $\pm$ 0.53 & 97.5 $\pm$ 1.1 & 70.7 $\pm$ 23.0 & 179 $\pm$ 82 & 4.1 $\pm$ 0.3 & 1980 $\pm$ 11 & 158 $\pm$ 21 \\
+10\% burst, RTT 120, D 300 & Fixed FEC + deadline ARQ & 98.94 $\pm$ 0.14 & 97.4 $\pm$ 0.9 & 29.6 $\pm$ 2.7 & 224 $\pm$ 15 & 4.2 $\pm$ 1.5 & 1979 $\pm$ 3 & 66 $\pm$ 22 \\
+10\% burst, RTT 120, D 300 & Deadline-aware ARQ & 98.48 $\pm$ 0.75 & 96.3 $\pm$ 1.2 & 10.0 $\pm$ 1.3 & 224 $\pm$ 7 & 4.4 $\pm$ 1.9 & 1970 $\pm$ 15 & 2 $\pm$ 7 \\
+\hline
+\end{tabular}
+\end{table}

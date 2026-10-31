@@ -36,7 +36,7 @@ def test_sweep_summary_and_plots(tmp_path, monkeypatch):
 
         monkeypatch.setattr(plot, "FIG", tmp_path / "fig")
         monkeypatch.setattr(plot, "OUT_TAB", tmp_path / "tab")
-        plot.main(["--expA", CFG["name"], "--only", "F8", "F9", "F11", "F12", "F13", "F14", "F17", "T3"])
+        plot.main(["--expA", CFG["name"], "--expB", "none", "--expC", "none", "--expE", "none", "--only", "F8", "F9", "F11", "F12", "F13", "F14", "F17", "T3"])
         for name in ("F8_ontime_vs_loss", "F9_overhead_vs_loss", "F11_latency_cdf", "F12_jitter_vs_loss",
                      "F13_goodput_vs_loss", "F14_recovery_breakdown", "F17_efficiency_frontier"):
             assert (tmp_path / "fig" / f"{name}.png").stat().st_size > 10_000
