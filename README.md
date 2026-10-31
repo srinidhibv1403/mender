@@ -36,7 +36,7 @@ RTT/deadline model.
 
 | 5 | GE estimator, analytical model, adaptive controller, Bolot baseline | done |
 
-| 6 | metrics, experiment runner, plots | – |
+| 6 | metrics, experiment runner, plots | done |
 
 | 7 | control/metrics API (see `API.md`), test page | – |
 
@@ -112,6 +112,16 @@ python -m hfec.proxy --listen 127.0.0.1:50001 --forward 127.0.0.1:50000 --fwd-lo
 python -m hfec.sender --dest 127.0.0.1:50001 --duration-s 10
 
 
+
+# experiments: YAML sweeps (parallel, resumable) -> results/<name>/summary.csv
+python -m experiments.sweep experiments/configs/expA_loss.yaml --workers 4         # ~32 min
+python -m experiments.sweep experiments/configs/expB_rtt_deadline.yaml --workers 4 # ~24 min
+python -m experiments.sweep experiments/configs/expC_adapt.yaml --workers 4        # ~3 min
+python -m experiments.sweep experiments/configs/expE_ablation.yaml --workers 4     # ~13 min
+python -m experiments.sweep experiments/configs/smoke.yaml --duration 5            # pipeline check
+
+# all report figures (report/figures/F*.png|pdf) and tables (report/tables/T*.csv|md|tex)
+python -m experiments.plot
 
 # check timer accuracy on this machine
 

@@ -1,0 +1,15 @@
+name: expB_rtt_deadline
+description: >
+  RTT x deadline sweep at 5% burst loss (mean burst 4). Shows the FEC/ARQ balance moving with
+  RTT relative to the deadline. Figure F10, F17; table T3.
+base:
+  duration_s: 20
+  loss_pct: 5
+  burst: true
+  burst_len: 4
+  jitter_ms: 2
+seeds: [1, 2, 3, 4, 5]
+grid:
+  deadline_ms: [100, 150, 300]
+  rtt_ms: [10, 50, 150]
+  mode: [plain, fixed_fec, arq, bolot, hybrid]

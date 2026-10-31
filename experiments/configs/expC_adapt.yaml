@@ -1,0 +1,17 @@
+name: expC_adapt
+description: >
+  Time-varying channel: 0% for 10 s, 5% random loss, 10% burst loss (mean burst 6), then 2% random.
+  Controller adaptation and estimator tracking. Figures F6, F15.
+base:
+  duration_s: 40
+  deadline_ms: 150
+  rtt_ms: 50
+  jitter_ms: 2
+  loss_pct: 0
+seeds: [1, 2, 3]
+grid:
+  mode: [fixed_fec, arq, bolot, hybrid]
+schedule:
+  - {t: 10, loss_pct: 5.0, burst: false}
+  - {t: 20, loss_pct: 10.0, burst: true, burst_len: 6.0}
+  - {t: 30, loss_pct: 2.0, burst: false}

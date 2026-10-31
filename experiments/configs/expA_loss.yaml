@@ -1,0 +1,15 @@
+name: expA_loss
+description: >
+  Loss-rate sweep. Independent (random) vs Gilbert-Elliott burst loss (mean burst 4 packets),
+  RTT 50 ms, deadline 150 ms, all five modes. Figures F8, F9, F11-F14, F17; table T3.
+base:
+  duration_s: 20
+  deadline_ms: 150
+  rtt_ms: 50
+  jitter_ms: 2
+  burst_len: 4
+seeds: [1, 2, 3, 4, 5]
+grid:
+  burst: [false, true]
+  loss_pct: [0, 2, 5, 10, 15, 20]
+  mode: [plain, fixed_fec, arq, bolot, hybrid]

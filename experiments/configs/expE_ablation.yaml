@@ -1,0 +1,15 @@
+name: expE_ablation
+description: >
+  Ablations of the hybrid: without the burst model, without interleaving, without adaptation
+  (fixed FEC + deadline-aware ARQ), and deadline-aware ARQ alone. Table T4.
+base:
+  duration_s: 20
+  burst: true
+  burst_len: 6
+  jitter_ms: 2
+seeds: [1, 2, 3]
+grid:
+  loss_pct: [5, 10]
+  rtt_ms: [50, 120]
+  deadline_ms: [150, 300]
+  mode: [hybrid, hybrid_noburst, hybrid_nointerleave, fec_arq, arq_dl]

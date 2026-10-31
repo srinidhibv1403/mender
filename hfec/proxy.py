@@ -75,7 +75,7 @@ class Direction:
         if self.log_rows is not None:
             ptype = data[1] if len(data) > 1 else 0
             wire = _WIRE_SEQ.unpack_from(data, 4)[0] if ptype in P.MEDIA_TYPES and len(data) >= 8 else -1
-            self.log_rows.append((self.n_in - 1, wire, ptype, int(lost), int(bad)))
+            self.log_rows.append((self.n_in - 1, wire, ptype, int(lost), int(bad), int(now * 1e6)))
         if lost:
             self.n_drop += 1
             self.cur_run += 1
@@ -119,7 +119,7 @@ class Direction:
     def write_log(self, path: str) -> None:
         with open(path, "w", newline="") as f:
             w = csv.writer(f)
-            w.writerow(("idx", "wire_seq", "ptype", "lost", "bad"))
+            w.writerow(("idx", "wire_seq", "ptype", "lost", "bad", "t_us"))
             w.writerows(self.log_rows or [])
 
 

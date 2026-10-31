@@ -1,0 +1,13 @@
+name: smoke
+description: Quick end-to-end check of the sweep and plotting pipeline (Stage 6 test).
+base:
+  duration_s: 5
+  deadline_ms: 150
+  rtt_ms: 50
+  jitter_ms: 2
+  burst: true
+  burst_len: 4
+seeds: [1]
+grid:
+  loss_pct: [0, 5]
+  mode: [plain, hybrid]

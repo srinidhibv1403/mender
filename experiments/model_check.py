@@ -59,7 +59,7 @@ def model_vs_montecarlo() -> list[dict]:
 def decision_map(ge: M.GE) -> list[dict]:
     rows = []
     for deadline in range(100, 425, 25):
-        for rtt in range(10, 310, 10):
+        for rtt in range(10, 310, 20):
             ch = FecController(deadline, SRC_PPS).choose(ge, rtt, rtt / 2, 10)
             rows.append({"deadline_ms": deadline, "rtt_ms": rtt, "k": ch.k, "n": ch.n, "depth": ch.depth,
                          "fec_overhead_pct": round(100 * (ch.n - ch.k) / ch.k, 1),
