@@ -8,6 +8,7 @@ Definitions (used verbatim in the report, Ch 8):
   jitter                = RFC 3550 interarrival jitter over original DATA packets (capture timestamp as RTP ts)
   goodput               = media bytes of on-time source packets / stream duration
   overhead              = (parity bytes + retransmission bytes) / original data bytes  (whole datagrams)
+  useless retransmissions = retransmissions that arrived after the deadline or for a packet already usable
 """
 
 from __future__ import annotations
@@ -35,7 +36,10 @@ class ReceiverMetrics:
     src_late: int = 0
     recovered_fec: int = 0
     recovered_arq: int = 0
-    late_retx: int = 0
+    late_retx: int = 0          # retransmissions that arrived after the deadline
+    dup_retx: int = 0           # retransmissions of packets that were already usable
+    nacks_sent: int = 0         # NACK datagrams
+    nack_requests: int = 0      # media packets requested in them
     duplicates: int = 0
     frames_seen: int = 0
     frames_ontime: int = 0
@@ -89,6 +93,9 @@ class ReceiverMetrics:
             "recovered_fec": self.recovered_fec,
             "recovered_arq": self.recovered_arq,
             "late_retx": self.late_retx,
+            "dup_retx": self.dup_retx,
+            "nacks_sent": self.nacks_sent,
+            "nack_requests": self.nack_requests,
             "duplicates": self.duplicates,
             "frames_seen": self.frames_seen,
             "frames_ontime": self.frames_ontime,
@@ -133,6 +140,10 @@ def final_metrics(sender: dict, receiver: dict) -> dict:
         "recovered_arq": receiver["recovered_arq"],
         "skipped": src_pkts - receiver["src_ontime"] - receiver["src_late"],
         "late_retx": receiver["late_retx"],
+        "useless_retx": receiver["late_retx"] + receiver["dup_retx"],
+        "nack_requests": receiver["nack_requests"],
+        "retx_dropped_late": sender.get("retx_dropped_late", 0),
+        "decisions": receiver.get("decisions", {}),
         "frames_sent": sender["frames_sent"],
         "src_pkts": src_pkts,
     }

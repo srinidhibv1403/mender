@@ -1,0 +1,36 @@
+%% Journey of one frame: send -> loss -> recovery by FEC, NACK or skip.
+%% Render: https://mermaid.live or `npx -p @mermaid-js/mermaid-cli mmdc -i frame_journey.mmd -o frame_journey.png`
+sequenceDiagram
+    autonumber
+    participant Src as Frame source
+    participant S as Sender (controller, FEC builder, pacer)
+    participant X as Impairment proxy
+    participant R as Receiver (FEC decoder, recovery engine)
+    participant Play as Playout (capture + D)
+
+    Src->>S: frame f (capture_ts)
+    S->>S: packetise; tag with block (k, n, depth d); keep copy for retransmission
+    S->>X: DATA i, i+1, i+2, ... (paced, wire_seq++)
+    X->>R: DATA i, i+1
+    X--xR: DATA i+2 dropped (Gilbert-Elliott Bad state)
+    X->>R: DATA i+3 (reveals gap)
+    R->>R: missing i+2: estimate deadline T, block, parity ETA t_fec
+    alt parity in time: t_fec + mu <= T
+        R->>R: WAIT for FEC (NACK kept as fallback if t_fec + 2mu + RTT < T)
+        S->>X: PARITY of the block(s) when the interleaving group completes
+        X->>R: PARITY
+        R->>R: Reed-Solomon decode -> i+2 RECOVERED_FEC
+    else no FEC chance and now + RTT + mu < T
+        R->>X: NACK(i+2)
+        X->>S: NACK(i+2)
+        S->>S: deadline guard: now + RTT/2 <= T ?
+        S->>X: RETX(i+2) (ahead of new data)
+        X->>R: RETX(i+2) -> RECOVERED_ARQ
+    else neither can meet T
+        R->>R: SKIP i+2 (conceal; never request late data)
+    end
+    loop every 100 ms
+        R->>X: FEEDBACK (c00, c01, c10, c11, echo wire_seq, hold time, jitter)
+        X->>S: FEEDBACK -> RTT sample, Gilbert-Elliott estimate -> controller picks (k, n, d)
+    end
+    R->>Play: frame f at capture_ts + D: on time iff every packet usable by then

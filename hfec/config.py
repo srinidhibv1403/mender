@@ -7,6 +7,7 @@ import math
 from dataclasses import asdict, dataclass, fields
 
 MODES = ("plain", "fixed_fec", "arq", "bolot", "hybrid")
+ABLATION_MODES = ("arq_dl", "fec_arq")   # deadline-aware ARQ only; fixed FEC + deadline-aware ARQ
 
 
 @dataclass
@@ -73,8 +74,8 @@ class ModeCfg:
     mode: str = "plain"
 
     def __post_init__(self) -> None:
-        if self.mode not in MODES:
-            raise ValueError(f"unknown mode {self.mode!r}; choose from {MODES}")
+        if self.mode not in MODES + ABLATION_MODES:
+            raise ValueError(f"unknown mode {self.mode!r}; choose from {MODES + ABLATION_MODES}")
 
 
 def str2bool(text: str) -> bool:

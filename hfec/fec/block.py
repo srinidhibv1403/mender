@@ -41,7 +41,7 @@ class BlockBuilder:
     """Sender side: assigns source packets to interleaved (k, n) blocks and makes parity packets."""
 
     def __init__(self, k: int, n: int, depth: int = 1, flush_after_us: int = 0) -> None:
-        self.next_block_id = 0
+        self.next_group = 0
         self.group: list[list[P.MediaPacket]] | None = None
         self.group_ids: list[int] = []
         self.group_start_us = 0
@@ -50,7 +50,7 @@ class BlockBuilder:
 
     def configure(self, k: int, n: int, depth: int = 1, flush_after_us: int = 0) -> None:
         """New parameters take effect at the next group (block boundary)."""
-        if not (1 <= k <= n <= 255) or depth < 1:
+        if not (1 <= k <= n <= 255) or not 1 <= depth <= 255:
             raise ValueError(f"invalid FEC parameters k={k} n={n} depth={depth}")
         self.pending = (k, n, depth, flush_after_us)
         if self.group is None:
@@ -61,8 +61,8 @@ class BlockBuilder:
         if self.group is None:
             self.k, self.n, self.depth, self.flush_after_us = self.pending
             self.group = [[] for _ in range(self.depth)]
-            self.group_ids = list(range(self.next_block_id, self.next_block_id + self.depth))
-            self.next_block_id += self.depth
+            self.group_ids = [(self.next_group << 8) | off for off in range(self.depth)]
+            self.next_group += 1
             self.group_start_us = now_us
             self.pos = 0
         members = self.group[self.pos % self.depth]

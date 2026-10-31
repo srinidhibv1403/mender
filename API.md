@@ -22,6 +22,7 @@ Every command has `cmd`; `id` is optional and echoed back in the `ack`.
   "cmd": "start", "id": 1,
   "config": {
     "mode": "hybrid",            // "plain" | "fixed_fec" | "arq" | "bolot" | "hybrid"
+                                 // ablations: "arq_dl" (deadline-aware ARQ), "fec_arq" (fixed FEC + deadline-aware ARQ)
     "source": "synthetic",       // "synthetic" | "video"
     "video_path": null,          // file path when source = "video"
     "fps": 30, "bitrate_kbps": 2000,
@@ -93,7 +94,9 @@ Answered with a `state` message.
     "latency_ms": { "mean": 40.8, "p50": 37.6, "p95": 70.9, "p99": 96.0 },
     "jitter_ms": 2.0, "goodput_kbps": 1990.3, "overhead_pct": 17.9, "wire_loss": 0.050,
     "src_pkts": 2604, "frames_sent": 372,
-    "retx_sent": 41, "recovered_fec": 92, "recovered_arq": 37, "skipped": 13, "late_retx": 0
+    "retx_sent": 41, "recovered_fec": 92, "recovered_arq": 37, "skipped": 13, "late_retx": 0,
+    "useless_retx": 2, "nack_requests": 44, "retx_dropped_late": 3,
+    "decisions": { "wait_fec": 60, "nack": 44, "skip": 13 }
   },
   "controller": {                    // null fields for modes that have no controller
     "k": 8, "n": 10, "depth": 2,     // current FEC block and interleaving depth (n = k means no FEC)
@@ -131,7 +134,12 @@ Answered with a `state` message.
 ## 4. Metric definitions
 See the docstring at the top of `hfec/metrics.py` (on-time ratios, raw PDR, latency, RFC 3550 jitter,
 goodput, overhead). `skipped` = source packets that never became usable; `late_retx` = retransmissions
-that arrived after their deadline (wasted bandwidth).
+that arrived after their deadline; `useless_retx` = late ones plus retransmissions of packets that
+were already usable (e.g. rebuilt by FEC meanwhile); `retx_dropped_late` = NACKed packets the sender
+refused to resend because they could no longer arrive in time; `decisions` counts the receiver's
+per-packet choices (`wait_fec`, `nack`, `skip`; a packet can be decided more than once).
 
 ## Changelog
 - v0.1 (Stage 1): first draft.
+- v0.2 (Stage 4): ablation modes `arq_dl`, `fec_arq`; `total` gains `useless_retx`, `nack_requests`,
+  `retx_dropped_late`, `decisions`.

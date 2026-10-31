@@ -1,7 +1,10 @@
 """Sender: frame source -> packetiser -> pacer -> UDP socket.
 
 The mode's policy decides what else is queued: parity packets from the FEC block
-builder (stage 3), retransmissions (stage 4) and adaptive parameters (stage 5).
+builder and retransmissions answering NACKs (sent ahead of new data). With a
+deadline-aware policy, a requested packet that can no longer reach the receiver
+before its deadline (now + RTT/2 > deadline) is dropped instead of retransmitted.
+FEEDBACK packets give RTT samples (echoed wire_seq and receiver hold time).
 
     python -m hfec.sender --dest 127.0.0.1:50001 --mode fixed_fec --fec-k 10 --fec-n 12 --duration-s 10
 """
@@ -16,10 +19,14 @@ from collections import Counter, deque
 from . import protocol as P
 from .clock import now_us, run
 from .config import FecCfg, ModeCfg, StreamCfg, add_dataclass_args, dataclass_from_args
+from .estimator import RttEstimator
 from .fec.block import BlockBuilder
 from .net import Addr, open_udp, parse_addr
 from .policy import make_policy
 from .source import SyntheticSource, packetise
+
+HISTORY_US = 3_000_000      # how long send times and packets are kept for RTT and retransmission
+DEFAULT_RTT_MS = 100.0
 
 
 async def sleep_until(t: float) -> None:
@@ -45,6 +52,16 @@ class Sender(asyncio.DatagramProtocol):
         self.source = SyntheticSource(stream)
         self.transport: asyncio.DatagramTransport | None = None
         self.queue: deque[P.MediaPacket] = deque()
+        self.retx_queue: deque[P.MediaPacket] = deque()
+        self.rtt = RttEstimator()
+        self.send_times: dict[int, int] = {}            # wire_seq -> send time
+        self.sent_order: deque[tuple[int, int]] = deque()   # (send time, wire_seq) for pruning
+        self.retx_buffer: dict[int, P.MediaPacket] = {}  # media_seq -> original DATA packet
+        self.retx_order: deque[tuple[int, int]] = deque()   # (capture time, media_seq) for pruning
+        self.retx_dropped_late = 0
+        self.retx_unknown = 0
+        self.nack_requests = 0
+        self.last_feedback: P.Feedback | None = None
         self._wake = asyncio.Event()
         self.wire_seq = 0
         self.media_seq = 0
@@ -63,11 +80,46 @@ class Sender(asyncio.DatagramProtocol):
         except P.ProtocolError:
             self.bad_datagrams += 1
             return
-        # FEEDBACK / NACK handling arrives with stage 4
         self.rx[type(pkt).__name__] += 1
+        if isinstance(pkt, P.Feedback):
+            self._on_feedback(pkt)
+        elif isinstance(pkt, P.Nack):
+            self._on_nack(pkt)
 
     def error_received(self, exc: Exception) -> None:
         pass
+
+    # --- feedback and retransmission ----------------------------------------------
+
+    def _on_feedback(self, fb: P.Feedback) -> None:
+        sent = self.send_times.get(fb.echo_wire_seq)
+        if sent is not None:
+            self.rtt.update((now_us() - sent - fb.hold_us) / 1000.0)
+        self.last_feedback = fb
+
+    def _on_nack(self, nack: P.Nack) -> None:
+        now = now_us()
+        owd_us = 1000 * (self.rtt.srtt_ms or DEFAULT_RTT_MS) / 2
+        for seq in nack.media_seqs:
+            self.nack_requests += 1
+            orig = self.retx_buffer.get(seq)
+            if orig is None:
+                self.retx_unknown += 1
+                continue
+            if self.policy.deadline_guard and now + owd_us > orig.deadline_us:
+                self.retx_dropped_late += 1
+                continue
+            self.retx_queue.append(P.MediaPacket(
+                P.RETX, 0, orig.media_seq, orig.frame_id, orig.capture_ts, orig.deadline_ms, orig.payload,
+                orig.flags, orig.depth, orig.block_id, orig.block_idx, orig.k, orig.n))
+        if self.retx_queue:
+            self._wake.set()
+
+    def _prune(self, now: int) -> None:
+        while self.sent_order and now - self.sent_order[0][0] > HISTORY_US:
+            self.send_times.pop(self.sent_order.popleft()[1], None)
+        while self.retx_order and now - self.retx_order[0][0] > HISTORY_US:
+            self.retx_buffer.pop(self.retx_order.popleft()[1], None)
 
     # --- data path ----------------------------------------------------------------
 
@@ -83,18 +135,25 @@ class Sender(asyncio.DatagramProtocol):
             pkt = P.MediaPacket(P.DATA, 0, self.media_seq, frame.frame_id, capture,
                                 self.stream.deadline_ms, P.APP_HDR.pack(idx, cnt) + chunk, flags)
             self.queue.append(pkt)
+            self.retx_buffer[pkt.media_seq] = pkt
+            self.retx_order.append((capture, pkt.media_seq))
             if self.builder:
                 self.queue.extend(self.builder.add(pkt, capture))
             self.media_seq += 1
         self.frames_sent += 1
         self.src_pkts += cnt
+        self._prune(capture)
         self._wake.set()
 
     def _send(self, pkt: P.MediaPacket) -> None:
+        now = now_us()
         pkt.wire_seq = self.wire_seq
+        pkt.rtt_hint = P.rtt_hint_encode(self.rtt.rtt_hat_ms)
         self.wire_seq += 1
         data = pkt.encode()
         self.transport.sendto(data, self.dest)
+        self.send_times[pkt.wire_seq] = now
+        self.sent_order.append((now, pkt.wire_seq))
         name = P.TYPE_NAMES[pkt.ptype]
         self.pkts[name] += 1
         self.bytes[name] += len(data)
@@ -117,12 +176,12 @@ class Sender(asyncio.DatagramProtocol):
         loop = asyncio.get_running_loop()
         next_t = loop.time()
         while True:
-            if not self.queue:
+            if not self.queue and not self.retx_queue:
                 self._wake.clear()
                 await self._wake.wait()
                 next_t = max(next_t, loop.time())
             await sleep_until(next_t)
-            self._send(self.queue.popleft())
+            self._send(self.retx_queue.popleft() if self.retx_queue else self.queue.popleft())
             next_t += self._pace_gap()
 
     async def run(self) -> dict:
@@ -135,6 +194,11 @@ class Sender(asyncio.DatagramProtocol):
                 self._wake.set()
             while self.queue:
                 await asyncio.sleep(0.01)
+            # stay up long enough to answer NACKs for the last frames
+            if self.policy.uses_arq:
+                await asyncio.sleep(self.stream.deadline_ms / 1000 + 0.3)
+                while self.retx_queue:
+                    await asyncio.sleep(0.01)
         finally:
             pacer.cancel()
             self.transport.close()
@@ -151,6 +215,11 @@ class Sender(asyncio.DatagramProtocol):
             "pkts": dict(self.pkts),
             "bytes": dict(self.bytes),
             "rx": dict(self.rx),
+            "nack_requests": self.nack_requests,
+            "retx_dropped_late": self.retx_dropped_late,
+            "retx_unknown": self.retx_unknown,
+            "srtt_ms": self.rtt.srtt_ms,
+            "rtt_hat_ms": self.rtt.rtt_hat_ms,
             "bad_datagrams": self.bad_datagrams,
         }
 

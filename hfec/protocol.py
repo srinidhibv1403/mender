@@ -14,12 +14,16 @@ Media packets (DATA, PARITY, RETX) use a fixed 36-byte header::
     12  4    frame_id
     16  8    capture_ts   sender clock, microseconds; deadline = capture_ts + deadline_ms
     24  2    deadline_ms  playout budget D
-    26  4    block_id
+    26  4    block_id     (group << 8) | offset: the d blocks interleaved together form a group
     30  1    block_idx    0..k-1 source, k..n-1 parity
     31  1    k
     32  1    n
-    33  1    reserved
+    33  1    rtt_hint     sender's RTT estimate (SRTT + 4 RTTVAR) in 2 ms units; 0 = unknown
     34  2    payload_len
+
+A source packet's position in its group is  j = block_idx * depth + offset,  so the
+receiver can place a *missing* media_seq s in its block: s belongs to the group whose
+first source is  media_seq - j  and, if inside it, to block offset (s - start) mod depth.
     36  ...  payload
 
 FEEDBACK (receiver -> sender, periodic)::
@@ -95,6 +99,7 @@ class MediaPacket:
     block_idx: int = 0
     k: int = 0
     n: int = 0
+    rtt_hint: int = 0
 
     @property
     def deadline_us(self) -> int:
@@ -105,7 +110,7 @@ class MediaPacket:
             VERSION, self.ptype, self.flags, self.depth,
             self.wire_seq, self.media_seq, self.frame_id,
             self.capture_ts, self.deadline_ms,
-            self.block_id, self.block_idx, self.k, self.n, 0,
+            self.block_id, self.block_idx, self.k, self.n, self.rtt_hint,
             len(self.payload),
         ) + self.payload
 
@@ -147,6 +152,17 @@ class Nack:
         return b"".join(out)
 
 
+def group_of(block_id: int) -> tuple[int, int]:
+    """(group number, offset within the group) of a block id."""
+    return block_id >> 8, block_id & 0xFF
+
+
+def rtt_hint_encode(rtt_ms: float | None) -> int:
+    if rtt_ms is None:
+        return 0
+    return max(1, min(255, round(rtt_ms / 2)))
+
+
 def nack_entries(seqs: Iterable[int]) -> list[tuple[int, int]]:
     """Group sorted media sequence numbers into (pid, blp) entries."""
     entries: list[tuple[int, int]] = []
@@ -184,12 +200,12 @@ def decode(data: bytes) -> MediaPacket | Feedback | Nack:
         if len(data) < MEDIA_HDR.size:
             raise ProtocolError("truncated media header")
         (_, _, flags, depth, wire_seq, media_seq, frame_id, capture_ts, deadline_ms,
-         block_id, block_idx, k, n, _, plen) = MEDIA_HDR.unpack_from(data)
+         block_id, block_idx, k, n, rtt_hint, plen) = MEDIA_HDR.unpack_from(data)
         payload = data[MEDIA_HDR.size:]
         if len(payload) != plen:
             raise ProtocolError(f"payload length {len(payload)} != header {plen}")
         return MediaPacket(ptype, wire_seq, media_seq, frame_id, capture_ts, deadline_ms,
-                           bytes(payload), flags, depth, block_id, block_idx, k, n)
+                           bytes(payload), flags, depth, block_id, block_idx, k, n, rtt_hint)
     if ptype == FEEDBACK:
         if len(data) != FEEDBACK_FMT.size:
             raise ProtocolError("bad feedback length")
