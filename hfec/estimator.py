@@ -3,11 +3,16 @@
 RttEstimator      Jacobson/Karels smoothed RTT (RFC 6298 gains) used for NACK deadline checks.
 LossTracker       receiver side: turns arriving wire_seq numbers into the per-interval counts
                   of loss-indicator transitions (c00, c01, c10, c11) carried in FEEDBACK.
-                  These are the sufficient statistics of a two-state Markov loss chain,
-                  consumed by the Gilbert-Elliott estimator (stage 5).
+                  These are the sufficient statistics of a two-state Markov loss chain.
+GilbertEstimator  online maximum-likelihood estimate of the (simplified) Gilbert channel from
+                  those counts, with exponential forgetting and a Beta(1, 1) prior:
+                      p^ = (c01 + 1) / (c00 + c01 + 2),   r^ = (c10 + 1) / (c10 + c11 + 2)
+                  giving loss eps^ = p^ / (p^ + r^) and mean burst length 1 / r^.
 """
 
 from __future__ import annotations
+
+from .model import GE
 
 
 class RttEstimator:
@@ -82,3 +87,41 @@ class LossTracker:
         self.expected = self.got = 0
         self.counts = [0, 0, 0, 0]
         return out
+
+
+class GilbertEstimator:
+    """Decayed transition counts -> GE(p^, r^). ``decay`` is applied once per feedback report."""
+
+    def __init__(self, decay: float = 0.98) -> None:
+        self.decay = decay
+        self.c = [0.0, 0.0, 0.0, 0.0]
+        self.observed = 0          # packets seen in total (for warm-up decisions)
+
+    def update(self, counts) -> None:
+        self.c = [self.decay * old + new for old, new in zip(self.c, counts)]
+        self.observed += sum(counts)
+
+    @property
+    def p(self) -> float:
+        c00, c01, _, _ = self.c
+        return (c01 + 1) / (c00 + c01 + 2)
+
+    @property
+    def r(self) -> float:
+        _, _, c10, c11 = self.c
+        return (c10 + 1) / (c10 + c11 + 2)
+
+    @property
+    def loss(self) -> float:
+        return self.p / (self.p + self.r)
+
+    @property
+    def burst_len(self) -> float:
+        return 1 / self.r
+
+    def ge(self) -> GE:
+        return GE(self.p, self.r)
+
+    def bernoulli(self) -> GE:
+        """Loss-rate-only view of the same data (what a Bolot-style controller sees)."""
+        return GE.bernoulli(self.loss)

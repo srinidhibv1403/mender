@@ -148,6 +148,10 @@ class BlockDecoder:
         st.symbols.setdefault(pkt.block_idx, pkt.payload)
         return self._try_decode(pkt.block_id, st)
 
+    def symbol_count(self, block_id: int) -> int:
+        st = self.blocks.get(block_id)
+        return len(st.symbols) if st else 0
+
     def missing(self, block_id: int) -> list[int] | None:
         """Source indices still missing in a block (None if k is not known yet)."""
         st = self.blocks.get(block_id)

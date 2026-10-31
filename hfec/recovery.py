@@ -10,8 +10,9 @@ still meet T is chosen:
   nack_later_ok  = t_fec + mu + RTT^ + mu < T     (NACK still possible after waiting for FEC)
 
   1. fec_ok and (nack_later_ok or not nack_now_ok)  -> WAIT for FEC (free); re-check at t_fec + mu
-  2. fec_ok and nack_now_ok (only one of the two fits) -> the more likely to succeed:
-         WAIT if p_fec >= p_arq else NACK
+  2. fec_ok and nack_now_ok (only one of the two fits) -> FEC is free, so WAIT if it is reliable
+         enough for the target (p_fec >= p_need = 1 - q*/eps) or at least as likely as ARQ;
+         otherwise NACK
   3. nack_now_ok                                     -> NACK; re-check at t + RTT^ + mu
   4. otherwise                                       -> SKIP (conceal; never request late data)
 
@@ -35,7 +36,8 @@ class Decision:
 
 
 def decide(now_us: int, deadline_us: int, rtt_us: int, margin_us: int, fec_eta_us: int | None,
-           arq: bool, deadline_aware: bool = True, p_fec: float = 1.0, p_arq: float = 1.0) -> Decision:
+           arq: bool, deadline_aware: bool = True, p_fec: float = 1.0, p_arq: float = 1.0,
+           p_need: float = 1.0) -> Decision:
     if arq and not deadline_aware:
         return Decision(NACK, now_us + rtt_us + margin_us, "naive arq")
     fec_ok = fec_eta_us is not None and fec_eta_us + margin_us <= deadline_us
@@ -45,9 +47,9 @@ def decide(now_us: int, deadline_us: int, rtt_us: int, margin_us: int, fec_eta_u
         return Decision(WAIT_FEC, fec_eta_us + margin_us,
                         "fec in time, nack still possible after" if nack_later_ok else "fec in time, nack too late")
     if fec_ok and nack_now_ok:
-        if p_fec >= p_arq:
-            return Decision(WAIT_FEC, fec_eta_us + margin_us, "fec more likely than arq")
-        return Decision(NACK, now_us + rtt_us + margin_us, "arq more likely than fec")
+        if p_fec >= min(p_arq, p_need):
+            return Decision(WAIT_FEC, fec_eta_us + margin_us, "fec reliable enough")
+        return Decision(NACK, now_us + rtt_us + margin_us, "arq needed for reliability")
     if nack_now_ok:
         return Decision(NACK, now_us + rtt_us + margin_us, "nack in time")
     return Decision(SKIP, None, "neither fec nor arq can meet the deadline")
@@ -86,13 +88,16 @@ def estimate_deadline(missing_seq: int, prev: SourceRef | None, nxt: SourceRef, 
     """Playout deadline of a missing packet, from its received neighbours.
 
     Exact when it shares a frame with either neighbour (known from the frame index/count
-    in the payload header); otherwise it lies in a wholly lost frame between them and the
-    earliest possible deadline (prev frame + one frame interval) is used.
+    in the payload header). Otherwise it lies in a wholly lost frame between them; assuming
+    those frames have as many packets as prev's frame (constant bitrate), it belongs to lost
+    frame number (missing_seq - first_lost) // packets_per_frame + 1 after prev's frame.
     """
     if missing_seq >= nxt.media_seq - nxt.frame_pkt_idx:
         return nxt.deadline_us
     if prev is not None:
-        if missing_seq <= prev.media_seq + (prev.frame_pkt_cnt - 1 - prev.frame_pkt_idx):
+        first_lost = prev.media_seq + (prev.frame_pkt_cnt - 1 - prev.frame_pkt_idx) + 1
+        if missing_seq < first_lost:
             return prev.deadline_us
-        return min(prev.deadline_us + frame_interval_us, nxt.deadline_us)
+        offset = (missing_seq - first_lost) // max(1, prev.frame_pkt_cnt) + 1
+        return min(prev.deadline_us + offset * frame_interval_us, nxt.deadline_us - frame_interval_us)
     return nxt.deadline_us - frame_interval_us

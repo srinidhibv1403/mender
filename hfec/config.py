@@ -7,7 +7,9 @@ import math
 from dataclasses import asdict, dataclass, fields
 
 MODES = ("plain", "fixed_fec", "arq", "bolot", "hybrid")
-ABLATION_MODES = ("arq_dl", "fec_arq")   # deadline-aware ARQ only; fixed FEC + deadline-aware ARQ
+# ablations: deadline-aware ARQ only; fixed FEC + deadline-aware ARQ; hybrid with a loss-rate-only
+# (Bernoulli) channel model; hybrid without interleaving
+ABLATION_MODES = ("arq_dl", "fec_arq", "hybrid_noburst", "hybrid_nointerleave")
 
 
 @dataclass
@@ -62,11 +64,15 @@ class ImpairCfg:
 
 @dataclass
 class FecCfg:
-    """Parameters of the fixed-FEC baseline (and the starting point of adaptive modes)."""
+    """Fixed-FEC parameters (also the starting point of adaptive modes) and controller settings."""
     k: int = 10
     n: int = 12
     depth: int = 1
-    flush_ms: int = 0     # close a partly filled block group after this long; 0 = deadline_ms / 2
+    flush_ms: int = 0           # close a partly filled block group after this long; 0 = deadline_ms / 2
+    target_loss: float = 0.005  # controller target q* for residual packet loss
+    update_ms: int = 500        # how often the adaptive controller re-optimises
+    warmup_pkts: int = 300      # packets observed before the first adaptive decision
+    est_decay: float = 0.98     # Gilbert estimator forgetting factor per feedback report
 
 
 @dataclass

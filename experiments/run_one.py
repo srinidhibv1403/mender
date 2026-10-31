@@ -59,6 +59,7 @@ def run_one(stream: StreamCfg, mode: str, out_dir: Path, port: int = 50000,
     try:
         procs.append(_start(_module(
             "hfec.receiver", "--listen", f"127.0.0.1:{port}", "--mode", mode, "--max-runtime", limit,
+            "--target-loss", str(fec.target_loss),
             "--out", str(out_dir / "receiver.json"), "--log", str(out_dir / "packets.csv"))))
         procs.append(_start(_module(
             "hfec.proxy", "--listen", f"127.0.0.1:{port + 1}", "--forward", f"127.0.0.1:{port}",

@@ -6,9 +6,9 @@ MS = 1000
 MARGIN = 10 * MS
 
 
-def d(now, deadline, rtt, fec_eta, arq=True, aware=True, p_fec=1.0, p_arq=1.0):
+def d(now, deadline, rtt, fec_eta, arq=True, aware=True, p_fec=1.0, p_arq=1.0, p_need=1.0):
     return decide(now * MS, deadline * MS, rtt * MS, MARGIN, None if fec_eta is None else fec_eta * MS,
-                  arq, aware, p_fec, p_arq)
+                  arq, aware, p_fec, p_arq, p_need)
 
 
 @pytest.mark.parametrize("args, action, check_at", [
@@ -16,8 +16,11 @@ def d(now, deadline, rtt, fec_eta, arq=True, aware=True, p_fec=1.0, p_arq=1.0):
     ((0, 150, 40, 30), WAIT_FEC, 40),
     # FEC in time, NACK only possible now -> pick the likelier; tie goes to FEC
     ((0, 150, 100, 60), WAIT_FEC, 70),
-    # ... and ARQ when it is clearly more reliable
+    # ... and ARQ when it is clearly more reliable and FEC alone misses the reliability target
     ((0, 150, 100, 60, True, True, 0.3, 0.95), NACK, 110),
+    ((0, 150, 100, 60, True, True, 0.85, 0.95, 0.9), NACK, 110),
+    # FEC good enough for the target: stay with the free option even if ARQ is a bit likelier
+    ((0, 150, 100, 60, True, True, 0.92, 0.95, 0.9), WAIT_FEC, 70),
     # no FEC chance, NACK fits -> NACK, re-check one RTT later
     ((0, 150, 100, None), NACK, 110),
     # NACK cannot make it: now + RTT + margin >= deadline -> skip
@@ -72,5 +75,8 @@ def test_estimate_deadline():
     assert estimate_deadline(38, prev, nxt, fi) == 300_000
     assert estimate_deadline(21, prev, nxt, fi) == 200_000      # rest of prev's frame (idx 4..6)
     assert estimate_deadline(23, prev, nxt, fi) == 200_000
-    assert estimate_deadline(24, prev, nxt, fi) == 233_333      # a wholly lost frame in between
+    assert estimate_deadline(24, prev, nxt, fi) == 233_333      # first wholly lost frame (seqs 24..30)
+    assert estimate_deadline(30, prev, nxt, fi) == 233_333
+    assert estimate_deadline(31, prev, nxt, fi) == 266_666      # second wholly lost frame (31..37)
+    assert estimate_deadline(37, prev, nxt, fi) == 266_666
     assert estimate_deadline(5, None, nxt, fi) == 300_000 - fi

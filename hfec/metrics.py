@@ -14,6 +14,7 @@ Definitions (used verbatim in the report, Ch 8):
 from __future__ import annotations
 
 import csv
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -38,6 +39,7 @@ class ReceiverMetrics:
     recovered_arq: int = 0
     late_retx: int = 0          # retransmissions that arrived after the deadline
     dup_retx: int = 0           # retransmissions of packets that were already usable
+    dup_retx_by_via: Counter = field(default_factory=Counter)   # ... broken down by how they became usable
     nacks_sent: int = 0         # NACK datagrams
     nack_requests: int = 0      # media packets requested in them
     duplicates: int = 0
@@ -94,6 +96,7 @@ class ReceiverMetrics:
             "recovered_arq": self.recovered_arq,
             "late_retx": self.late_retx,
             "dup_retx": self.dup_retx,
+            "dup_retx_by_via": dict(self.dup_retx_by_via),
             "nacks_sent": self.nacks_sent,
             "nack_requests": self.nack_requests,
             "duplicates": self.duplicates,

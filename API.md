@@ -22,7 +22,9 @@ Every command has `cmd`; `id` is optional and echoed back in the `ack`.
   "cmd": "start", "id": 1,
   "config": {
     "mode": "hybrid",            // "plain" | "fixed_fec" | "arq" | "bolot" | "hybrid"
-                                 // ablations: "arq_dl" (deadline-aware ARQ), "fec_arq" (fixed FEC + deadline-aware ARQ)
+                                 // ablations: "arq_dl" (deadline-aware ARQ), "fec_arq" (fixed FEC + deadline-aware ARQ),
+                                 // "hybrid_noburst" (loss-rate-only model), "hybrid_nointerleave" (depth 1)
+    "target_loss": 0.005,        // controller target for residual packet loss (adaptive modes)
     "source": "synthetic",       // "synthetic" | "video"
     "video_path": null,          // file path when source = "video"
     "fps": 30, "bitrate_kbps": 2000,
@@ -96,7 +98,9 @@ Answered with a `state` message.
     "src_pkts": 2604, "frames_sent": 372,
     "retx_sent": 41, "recovered_fec": 92, "recovered_arq": 37, "skipped": 13, "late_retx": 0,
     "useless_retx": 2, "nack_requests": 44, "retx_dropped_late": 3,
-    "decisions": { "wait_fec": 60, "nack": 44, "skip": 13 }
+    "decisions": { "wait_fec": 60, "nack": 44, "skip": 13 },
+    "skip_kind": { "at_detection": 6, "after_nack": 6, "after_fec_wait": 1 },
+    "dup_retx_by_via": { "fec": 2 }
   },
   "controller": {                    // null fields for modes that have no controller
     "k": 8, "n": 10, "depth": 2,     // current FEC block and interleaving depth (n = k means no FEC)
@@ -137,9 +141,14 @@ goodput, overhead). `skipped` = source packets that never became usable; `late_r
 that arrived after their deadline; `useless_retx` = late ones plus retransmissions of packets that
 were already usable (e.g. rebuilt by FEC meanwhile); `retx_dropped_late` = NACKed packets the sender
 refused to resend because they could no longer arrive in time; `decisions` counts the receiver's
-per-packet choices (`wait_fec`, `nack`, `skip`; a packet can be decided more than once).
+per-packet choices (`wait_fec`, `nack`, `skip`; a packet can be decided more than once);
+`skip_kind` says when packets were given up (immediately, after a lost retransmission, or after
+waiting for FEC); `dup_retx_by_via` says how already-usable packets that were retransmitted
+anyway had become usable (`orig`, `fec`, `arq`).
 
 ## Changelog
 - v0.1 (Stage 1): first draft.
 - v0.2 (Stage 4): ablation modes `arq_dl`, `fec_arq`; `total` gains `useless_retx`, `nack_requests`,
   `retx_dropped_late`, `decisions`.
+- v0.3 (Stage 5): modes `bolot`, `hybrid` live; ablations `hybrid_noburst`, `hybrid_nointerleave`;
+  config `target_loss`; `total` gains `skip_kind`, `dup_retx_by_via`.

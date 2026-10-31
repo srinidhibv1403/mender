@@ -4,12 +4,18 @@ Sender side:   fec_params() -> current (k, n, depth); deadline_guard -> drop NAC
                 whose deadline has passed instead of retransmitting them.
 Receiver side: uses_arq / deadline_aware / max_nack_tries drive hfec.recovery.decide().
 
-BolotFec and HybridAdaptive (with the controller) arrive in stage 5.
+Adaptive policies (BolotFec, HybridAdaptive and its ablations) re-run the FEC controller on
+receiver feedback: on_feedback() returns new (k, n, depth) when the controller changes its mind.
 """
 
 from __future__ import annotations
 
-from .config import FecCfg
+from .config import FecCfg, StreamCfg
+from .controller import DEPTHS, FecController
+from .estimator import GilbertEstimator
+
+DEFAULT_RTT_MS = 100.0
+PROCESSING_MARGIN_MS = 5.0
 
 
 class Policy:
@@ -22,6 +28,11 @@ class Policy:
 
     def fec_params(self) -> tuple[int, int, int] | None:
         """Current (k, n, depth), or None when FEC is off."""
+        return None
+
+    def on_feedback(self, counts, rtt_hat_ms: float | None, srtt_ms: float | None, jitter_ms: float,
+                    now_us: int) -> tuple[int, int, int] | None:
+        """Sender hook for every FEEDBACK; adaptive policies return new FEC parameters."""
         return None
 
 
@@ -66,7 +77,78 @@ class FecArq(FixedFec):
     uses_arq = True
 
 
-def make_policy(mode: str, fec: FecCfg) -> Policy:
+class AdaptiveFec(Policy):
+    """FEC sized by the controller from an online channel estimate."""
+
+    uses_fec = True
+    burst_aware = True
+    depths = DEPTHS
+
+    def __init__(self, fec: FecCfg, stream: StreamCfg) -> None:
+        self.cfg = fec
+        self.params = (fec.k, fec.n, fec.depth)
+        self.estimator = GilbertEstimator(fec.est_decay)
+        self.controller = FecController(stream.deadline_ms, stream.media_pps, fec.target_loss,
+                                        use_arq=self.uses_arq, depths=self.depths)
+        self.last_update_us = 0
+        self.trace: list[dict] = []
+
+    def fec_params(self) -> tuple[int, int, int]:
+        return self.params
+
+    def on_feedback(self, counts, rtt_hat_ms, srtt_ms, jitter_ms, now_us):
+        self.estimator.update(counts)
+        if self.estimator.observed < self.cfg.warmup_pkts or now_us - self.last_update_us < self.cfg.update_ms * 1000:
+            return None
+        self.last_update_us = now_us
+        ge = self.estimator.ge() if self.burst_aware else self.estimator.bernoulli()
+        rtt = rtt_hat_ms or DEFAULT_RTT_MS
+        owd = (srtt_ms or DEFAULT_RTT_MS) / 2
+        margin = PROCESSING_MARGIN_MS + 2 * jitter_ms
+        ch = self.controller.choose(ge, rtt, owd, margin)
+        self.trace.append({"t_us": now_us, "p": ge.p, "r": ge.r, "loss_est": ge.loss, "burst_est": ge.burst_len,
+                           "rtt_ms": rtt, "owd_ms": owd, "margin_ms": margin, **ch.as_dict()})
+        new = (ch.k, ch.n, ch.depth)
+        changed = new != self.params
+        self.params = new
+        return new if changed else None
+
+
+class HybridAdaptive(AdaptiveFec):
+    """Ours: burst-aware adaptive FEC + interleaving + deadline-aware ARQ, balanced by the model."""
+
+    name = "hybrid"
+    uses_arq = True
+
+
+class BolotFec(AdaptiveFec):
+    """Loss-rate-only adaptive FEC (Bolot et al. style): Bernoulli model, no interleaving, no ARQ."""
+
+    name = "bolot"
+    burst_aware = False
+    depths = (1,)
+
+
+class HybridNoBurst(HybridAdaptive):
+    """Ablation: hybrid that only sees the loss rate (Bernoulli model)."""
+
+    name = "hybrid_noburst"
+    burst_aware = False
+
+
+class HybridNoInterleave(HybridAdaptive):
+    """Ablation: hybrid restricted to depth 1."""
+
+    name = "hybrid_nointerleave"
+    depths = (1,)
+
+
+ADAPTIVE = {p.name: p for p in (HybridAdaptive, BolotFec, HybridNoBurst, HybridNoInterleave)}
+
+
+def make_policy(mode: str, fec: FecCfg, stream: StreamCfg | None = None) -> Policy:
+    if mode in ADAPTIVE:
+        return ADAPTIVE[mode](fec, stream or StreamCfg())
     if mode == "plain":
         return PlainUdp()
     if mode == "fixed_fec":

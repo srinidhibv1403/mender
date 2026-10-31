@@ -41,12 +41,13 @@ class Sender(asyncio.DatagramProtocol):
                  fec: FecCfg | None = None) -> None:
         self.stream = stream
         self.mode = mode
-        self.policy = make_policy(mode.mode, fec or FecCfg())
+        self.policy = make_policy(mode.mode, fec or FecCfg(), stream)
         self.builder: BlockBuilder | None = None
         params = self.policy.fec_params()
         if params:
             flush_ms = (fec.flush_ms if fec and fec.flush_ms else stream.deadline_ms // 2)
-            self.builder = BlockBuilder(*params, flush_after_us=flush_ms * 1000)
+            self.flush_after_us = flush_ms * 1000
+            self.builder = BlockBuilder(*params, flush_after_us=self.flush_after_us)
         self.dest = dest
         self.bind = bind
         self.source = SyntheticSource(stream)
@@ -96,6 +97,10 @@ class Sender(asyncio.DatagramProtocol):
         if sent is not None:
             self.rtt.update((now_us() - sent - fb.hold_us) / 1000.0)
         self.last_feedback = fb
+        params = self.policy.on_feedback((fb.c00, fb.c01, fb.c10, fb.c11), self.rtt.rtt_hat_ms, self.rtt.srtt_ms,
+                                         fb.jitter_us / 1000.0, now_us())
+        if params and self.builder:
+            self.builder.configure(*params, flush_after_us=self.flush_after_us)
 
     def _on_nack(self, nack: P.Nack) -> None:
         now = now_us()
@@ -220,6 +225,7 @@ class Sender(asyncio.DatagramProtocol):
             "retx_unknown": self.retx_unknown,
             "srtt_ms": self.rtt.srtt_ms,
             "rtt_hat_ms": self.rtt.rtt_hat_ms,
+            "controller_trace": getattr(self.policy, "trace", []),
             "bad_datagrams": self.bad_datagrams,
         }
 
