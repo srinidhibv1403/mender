@@ -32,6 +32,7 @@ from .channel import DelayModel, make_loss_model
 from .clock import run
 from .config import ImpairCfg, add_dataclass_args, dataclass_from_args, to_dict
 from .net import Addr, open_udp, parse_addr
+from .telemetry import maybe_start
 
 LATENESS_SAMPLES = 50_000
 _WIRE_SEQ = struct.Struct("!I")
@@ -116,6 +117,12 @@ class Direction:
             "release_lateness_ms": {"p50": pct(0.5), "p95": pct(0.95), "max": pct(1.0)},
         }
 
+    def live(self) -> dict:
+        """Cheap counters for telemetry (stats() sorts the lateness samples)."""
+        runs = self.n_runs + (1 if self.cur_run else 0)
+        return {"config": to_dict(self.cfg), "packets_in": self.n_in, "dropped": self.n_drop,
+                "bursts": runs, "burst_packets": self.sum_runs + self.cur_run}
+
     def write_log(self, path: str) -> None:
         with open(path, "w", newline="") as f:
             w = csv.writer(f)
@@ -136,7 +143,9 @@ class _Endpoint(asyncio.DatagramProtocol):
 
 class Proxy:
     def __init__(self, listen: Addr, forward: Addr, fwd: ImpairCfg, rev: ImpairCfg,
-                 control: Addr | None = None, log_fwd: bool = False) -> None:
+                 control: Addr | None = None, log_fwd: bool = False, telemetry: Addr | None = None) -> None:
+        self.telemetry_addr = telemetry
+        self.telemetry = None
         self.listen = listen
         self.forward = forward
         self.control_addr = control
@@ -215,6 +224,8 @@ class Proxy:
 
     async def run(self, idle_timeout: float, max_runtime: float) -> dict:
         ports = await self.start()
+        self.telemetry = await maybe_start("proxy", self.telemetry_addr,
+                                           lambda: {"fwd": self.fwd.live(), "rev": self.rev.live()})
         print("READY " + " ".join(f"{k}={v}" for k, v in ports.items()), flush=True)
         loop = asyncio.get_running_loop()
         start = loop.time()
@@ -228,6 +239,8 @@ class Proxy:
                     break
         finally:
             self.close()
+            if self.telemetry is not None:
+                self.telemetry.close()
         return {"role": "proxy", **self.stats()}
 
 
@@ -240,12 +253,14 @@ def main(argv=None) -> None:
     ap.add_argument("--max-runtime", type=float, default=3600.0)
     ap.add_argument("--out", help="write summary JSON here")
     ap.add_argument("--log", help="write per-packet ground truth (forward direction) CSV here")
+    ap.add_argument("--telemetry", help="push live stats to this host:port (control server)")
     add_dataclass_args(ap, ImpairCfg, prefix="fwd-")
     add_dataclass_args(ap, ImpairCfg, prefix="rev-")
     args = ap.parse_args(argv)
     proxy = Proxy(parse_addr(args.listen), parse_addr(args.forward),
                   dataclass_from_args(ImpairCfg, args, "fwd-"), dataclass_from_args(ImpairCfg, args, "rev-"),
-                  parse_addr(args.control) if args.control else None, log_fwd=bool(args.log))
+                  parse_addr(args.control) if args.control else None, log_fwd=bool(args.log),
+                  telemetry=parse_addr(args.telemetry) if args.telemetry else None)
     summary = run(proxy.run(args.idle_timeout, args.max_runtime))
     if args.log:
         proxy.fwd.write_log(args.log)

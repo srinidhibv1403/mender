@@ -40,9 +40,13 @@ from .metrics import VIA_ARQ, VIA_FEC, VIA_ORIG, ReceiverMetrics
 from .net import Addr, open_udp, parse_addr
 from .policy import make_policy
 from .recovery import NACK, SKIP, WAIT_FEC, SourceRef, decide, estimate_deadline, infer_block
+from .telemetry import maybe_start
 
 FEEDBACK_INTERVAL_S = 0.1
 DEFAULT_RTT_MS = 100.0           # used until the sender's first rtt_hint arrives
+# safety margin mu: processing/queueing only. Delay variation is already in RTT^ = SRTT + 4 RTTVAR;
+# adding the RFC 3550 jitter on top would count it twice (and that jitter also contains the
+# sender's in-frame pacing offsets, which do not affect a retransmission).
 PROCESSING_MARGIN_US = 5_000
 MAX_FEC_WAITS = 3
 TAIL_GUARD_US = 3_000
@@ -52,9 +56,11 @@ LOSS_RECORD_TTL_US = 5_000_000
 
 
 class FrameState:
-    __slots__ = ("capture_us", "deadline_us", "cnt", "got_ontime", "done")
+    __slots__ = ("frame_id", "capture_us", "deadline_us", "cnt", "got_ontime", "done", "chunks")
 
-    def __init__(self, capture_us: int, deadline_us: int, cnt: int) -> None:
+    def __init__(self, frame_id: int, capture_us: int, deadline_us: int, cnt: int, keep_data: bool) -> None:
+        self.frame_id = frame_id
+        self.chunks: dict[int, bytes] | None = {} if keep_data else None   # media bytes by index (video)
         self.capture_us = capture_us
         self.deadline_us = deadline_us
         self.cnt = cnt
@@ -80,8 +86,14 @@ class LossRecord:
 
 class Receiver(asyncio.DatagramProtocol):
     def __init__(self, listen: Addr, mode: str = "plain", idle_timeout: float = 2.0,
-                 max_runtime: float = 600.0, target_loss: float = FecCfg.target_loss) -> None:
+                 max_runtime: float = 600.0, target_loss: float = FecCfg.target_loss,
+                 telemetry: Addr | None = None, video_out: bool = False) -> None:
         self.listen = listen
+        self.telemetry_addr = telemetry
+        self.telemetry = None
+        self.video_out = video_out
+        self.last_played_frame = -1
+        self.last_frame_cnt = 1
         self.policy = make_policy(mode, FecCfg())
         self.target_loss = target_loss
         self.idle_timeout = idle_timeout
@@ -171,10 +183,11 @@ class Receiver(asyncio.DatagramProtocol):
         self.available.add(pkt.media_seq)
         self.avail_via[pkt.media_seq] = via
         self.losses.pop(pkt.media_seq, None)
-        _, cnt = P.APP_HDR.unpack_from(pkt.payload)
+        idx, cnt = P.APP_HDR.unpack_from(pkt.payload)
         fs = self.frames.get(pkt.frame_id)
         if fs is None:
-            fs = self.frames[pkt.frame_id] = FrameState(pkt.capture_ts, pkt.deadline_us, cnt)
+            fs = self.frames[pkt.frame_id] = FrameState(pkt.frame_id, pkt.capture_ts, pkt.deadline_us, cnt,
+                                                        self.video_out)
             self.m.frames_seen += 1
             asyncio.get_running_loop().call_at(fs.deadline_us / 1e6, self._playout, fs)
         ontime = self.m.on_source_available(
@@ -182,6 +195,8 @@ class Receiver(asyncio.DatagramProtocol):
             len(pkt.payload) - P.APP_HDR.size)
         if ontime:
             fs.got_ontime += 1
+            if fs.chunks is not None and not fs.done:
+                fs.chunks[idx] = pkt.payload[P.APP_HDR.size:]
         return ontime
 
     def _playout(self, fs: FrameState) -> None:
@@ -189,10 +204,24 @@ class Receiver(asyncio.DatagramProtocol):
         if fs.done:
             return
         fs.done = True
-        if fs.got_ontime == fs.cnt:
+        complete = fs.got_ontime == fs.cnt
+        if complete:
             self.m.frames_ontime += 1
         else:
             self.m.frames_incomplete += 1
+        # frames that never showed up at all were due before this one
+        lost = max(0, fs.frame_id - self.last_played_frame - 1) if self.last_played_frame >= 0 else 0
+        self.m.frames_lost += lost
+        self.m.frames_due += lost + 1
+        self.m.src_due += lost * self.last_frame_cnt + fs.cnt
+        self.m.src_ontime_due += fs.got_ontime
+        self.last_played_frame = max(self.last_played_frame, fs.frame_id)
+        self.last_frame_cnt = fs.cnt
+        if fs.chunks is not None:
+            if self.telemetry is not None:
+                jpeg = b"".join(fs.chunks[i] for i in range(fs.cnt)) if complete else b""
+                self.telemetry.send_frame(fs.frame_id, complete, jpeg)
+            fs.chunks = None
 
     # --- loss detection and recovery ----------------------------------------------
 
@@ -296,7 +325,7 @@ class Receiver(asyncio.DatagramProtocol):
         arq = self.policy.uses_arq and rec.tries < self.policy.max_nack_tries
         eps = ge.loss
         p_need = 1.0 - self.target_loss / eps if eps > self.target_loss else 0.0
-        d = decide(now, rec.deadline_us, int(self.rtt_ms * 1000), PROCESSING_MARGIN_US + int(2 * self.m.jitter_us),
+        d = decide(now, rec.deadline_us, int(self.rtt_ms * 1000), PROCESSING_MARGIN_US,
                    fec_eta, arq, self.policy.deadline_aware, p_fec, 1.0 - rho, p_need)
         self.decisions[d.action] += 1
         if d.action == SKIP:
@@ -353,6 +382,7 @@ class Receiver(asyncio.DatagramProtocol):
     async def run(self) -> dict:
         self.transport, _ = await open_udp(lambda: self, self.listen)
         port = self.transport.get_extra_info("sockname")[1]
+        self.telemetry = await maybe_start("receiver", self.telemetry_addr, self.snapshot)
         print(f"READY {port}", flush=True)
         loop = asyncio.get_running_loop()
         start = now_us()
@@ -372,9 +402,15 @@ class Receiver(asyncio.DatagramProtocol):
                     break
         finally:
             self.transport.close()
-        for fs in self.frames.values():
+        for fs in sorted(self.frames.values(), key=lambda f: f.frame_id):
             self._playout(fs)
+        if self.telemetry is not None:
+            self.telemetry.close()
         return self.summary()
+
+    def snapshot(self) -> dict:
+        return {"mode": self.policy.name, **self.m.live(now_us()), "decisions": dict(self.decisions),
+                "skip_kind": dict(self.skip_kind), "rtt_ms": self.rtt_ms}
 
     def summary(self) -> dict:
         return {"role": "receiver", "mode": self.policy.name, "bad_datagrams": self.bad_datagrams,
@@ -393,8 +429,11 @@ def main(argv=None) -> None:
     ap.add_argument("--target-loss", type=float, default=FecCfg.target_loss)
     ap.add_argument("--out", help="write summary JSON here")
     ap.add_argument("--log", help="write per-packet CSV here")
+    ap.add_argument("--telemetry", help="push live stats to this host:port (control server)")
+    ap.add_argument("--video-out", action="store_true", help="send played-out frames to the telemetry collector")
     args = ap.parse_args(argv)
-    rx = Receiver(parse_addr(args.listen), args.mode, args.idle_timeout, args.max_runtime, args.target_loss)
+    rx = Receiver(parse_addr(args.listen), args.mode, args.idle_timeout, args.max_runtime, args.target_loss,
+                  parse_addr(args.telemetry) if args.telemetry else None, args.video_out)
     summary = run(rx.run())
     if args.log:
         rx.m.write_csv(args.log)

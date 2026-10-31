@@ -38,7 +38,7 @@ RTT/deadline model.
 
 | 6 | metrics, experiment runner, plots | done |
 
-| 7 | control/metrics API (see `API.md`), test page | – |
+| 7 | control/metrics API (see `API.md`), test page | done |
 
 | 8–9 | experiments, report material | – |
 
@@ -123,6 +123,10 @@ python -m experiments.sweep experiments/configs/smoke.yaml --duration 5         
 # all report figures (report/figures/F*.png|pdf) and tables (report/tables/T*.csv|md|tex)
 python -m experiments.plot
 
+# live demo: control/metrics server + test page at http://127.0.0.1:8765/ (frontend API: API.md)
+python scripts/make_demo_video.py        # once: creates assets/demo.mp4 for source = "video"
+python -m api.server
+
 # check timer accuracy on this machine
 
 python scripts/timer_check.py
@@ -142,7 +146,7 @@ hfec/fec/     GF(256) arithmetic, XOR and Cauchy Reed–Solomon codecs, interlea
 
 experiments/  run_one.py (one run), sweeps and plotting (later stages)
 
-api/          control/metrics server and test page (stage 7)
+api/          control/metrics server (WebSocket + HTTP, see API.md) and the bare-bones test page
 
 tests/        pytest suite
 

@@ -18,7 +18,8 @@ ARQ      A retransmission leaves ~RTT after the loss, i.e. Delta = RTT x wire ra
          overhead  O = (n-k)/k + q_fec (1 + rho + rho eps + ... , m terms).
 
 Delay    The block (group) spans n d source-packet times: tau_fec = n d / R. FEC is usable only
-         if OWD + tau_fec + mu <= D. ARQ attempts after waiting tau_w for FEC:
+         if OWD + tau_fec + mu <= D. RTT here is the conservative RTT^ = SRTT + 4 RTTVAR, so the
+         margin mu only covers processing (5 ms). ARQ attempts after waiting tau_w for FEC:
              m = floor((D - OWD - tau_w - mu) / (RTT + mu)).
 """
 

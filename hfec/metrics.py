@@ -14,7 +14,7 @@ Definitions (used verbatim in the report, Ch 8):
 from __future__ import annotations
 
 import csv
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -47,9 +47,15 @@ class ReceiverMetrics:
     frames_ontime: int = 0
     frames_incomplete: int = 0
     media_bytes_ontime: int = 0
+    # counted at each frame's playout deadline, so live ratios have no in-flight bias
+    src_due: int = 0            # source packets whose deadline has passed (lost frames estimated)
+    src_ontime_due: int = 0     # ... of which usable in time
+    frames_due: int = 0
+    frames_lost: int = 0        # frames of which no packet ever became usable
     jitter_us: float = 0.0
     latencies_us: list[int] = field(default_factory=list)
     rows: list[tuple] = field(default_factory=list)
+    recent: deque = field(default_factory=deque)    # (avail_us, latency_us) of the last second, for live views
     _prev_transit: int | None = None
 
     def on_wire(self, wire_seq: int) -> None:
@@ -80,6 +86,7 @@ class ReceiverMetrics:
         elif via == VIA_ARQ:
             self.recovered_arq += 1
         self.latencies_us.append(avail_us - capture_us)
+        self.recent.append((avail_us, avail_us - capture_us))
         self.rows.append((media_seq, frame_id, capture_us, deadline_us, avail_us, via, int(ontime)))
         return ontime
 
@@ -110,6 +117,22 @@ class ReceiverMetrics:
                 "p50": pct(50), "p95": pct(95), "p99": pct(99),
                 "max": float(lat.max()) if lat.size else None,
             },
+        }
+
+    def live(self, now_us: int) -> dict:
+        """Cheap snapshot for telemetry: cumulative counters plus latency over the last second."""
+        while self.recent and now_us - self.recent[0][0] > 1_000_000:
+            self.recent.popleft()
+        lat = np.fromiter((x[1] for x in self.recent), dtype=float) / 1000.0
+        window = {"mean": float(lat.mean()), "p50": float(np.percentile(lat, 50)),
+                  "p95": float(np.percentile(lat, 95)), "p99": float(np.percentile(lat, 99))} if lat.size else None
+        return {
+            "src_due": self.src_due, "src_ontime_due": self.src_ontime_due, "frames_due": self.frames_due,
+            "frames_ontime": self.frames_ontime, "frames_lost": self.frames_lost,
+            "src_received_orig": self.src_received_orig, "recovered_fec": self.recovered_fec,
+            "recovered_arq": self.recovered_arq, "late_retx": self.late_retx, "dup_retx": self.dup_retx,
+            "nack_requests": self.nack_requests, "media_bytes_ontime": self.media_bytes_ontime,
+            "wire_received": self.wire_received, "jitter_ms": self.jitter_us / 1000.0, "latency_window_ms": window,
         }
 
     def write_csv(self, path: str | Path) -> None:

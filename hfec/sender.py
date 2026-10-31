@@ -23,7 +23,8 @@ from .estimator import RttEstimator
 from .fec.block import BlockBuilder
 from .net import Addr, open_udp, parse_addr
 from .policy import make_policy
-from .source import SyntheticSource, packetise
+from .source import make_source, packetise
+from .telemetry import maybe_start
 
 HISTORY_US = 3_000_000      # how long send times and packets are kept for RTT and retransmission
 DEFAULT_RTT_MS = 100.0
@@ -38,8 +39,13 @@ async def sleep_until(t: float) -> None:
 
 class Sender(asyncio.DatagramProtocol):
     def __init__(self, stream: StreamCfg, mode: ModeCfg, dest: Addr, bind: Addr,
-                 fec: FecCfg | None = None) -> None:
+                 fec: FecCfg | None = None, telemetry: Addr | None = None, video_path: str | None = None) -> None:
+        self.source = make_source(stream, video_path)
+        stream = self.source.stream          # a video file sets the real bitrate
         self.stream = stream
+        self.telemetry_addr = telemetry
+        self.telemetry = None
+        self.stop_requested = False
         self.mode = mode
         self.policy = make_policy(mode.mode, fec or FecCfg(), stream)
         self.builder: BlockBuilder | None = None
@@ -50,7 +56,6 @@ class Sender(asyncio.DatagramProtocol):
             self.builder = BlockBuilder(*params, flush_after_us=self.flush_after_us)
         self.dest = dest
         self.bind = bind
-        self.source = SyntheticSource(stream)
         self.transport: asyncio.DatagramTransport | None = None
         self.queue: deque[P.MediaPacket] = deque()
         self.retx_queue: deque[P.MediaPacket] = deque()
@@ -169,6 +174,8 @@ class Sender(asyncio.DatagramProtocol):
         n_frames = int(self.stream.duration_s * self.stream.fps)
         for i in range(n_frames):
             await sleep_until(t0 + i / self.stream.fps)
+            if self.stop_requested:
+                break
             self._emit_frame()
 
     def _pace_gap(self) -> float:
@@ -191,6 +198,7 @@ class Sender(asyncio.DatagramProtocol):
 
     async def run(self) -> dict:
         self.transport, _ = await open_udp(lambda: self, self.bind)
+        self.telemetry = await maybe_start("sender", self.telemetry_addr, self.snapshot, self._on_command)
         pacer = asyncio.create_task(self._pacer())
         try:
             await self._frame_loop()
@@ -207,7 +215,23 @@ class Sender(asyncio.DatagramProtocol):
         finally:
             pacer.cancel()
             self.transport.close()
+            if self.telemetry is not None:
+                self.telemetry.close()
         return self.summary()
+
+    def _on_command(self, msg: dict) -> None:
+        if msg.get("cmd") == "stop":
+            self.stop_requested = True
+
+    def snapshot(self) -> dict:
+        trace = getattr(self.policy, "trace", None)
+        return {
+            "mode": self.mode.mode, "frames_sent": self.frames_sent, "src_pkts": self.src_pkts,
+            "pkts": dict(self.pkts), "bytes": dict(self.bytes), "nack_requests": self.nack_requests,
+            "retx_dropped_late": self.retx_dropped_late, "srtt_ms": self.rtt.srtt_ms,
+            "rtt_hat_ms": self.rtt.rtt_hat_ms, "fec": list(self.policy.fec_params() or []),
+            "controller": trace[-1] if trace else None, "bitrate_kbps": self.stream.bitrate_kbps,
+        }
 
     def summary(self) -> dict:
         return {
@@ -238,9 +262,12 @@ def main(argv=None) -> None:
     ap.add_argument("--out", help="write summary JSON here")
     add_dataclass_args(ap, StreamCfg)
     add_dataclass_args(ap, FecCfg, prefix="fec-")
+    ap.add_argument("--telemetry", help="push live stats to / take commands from this host:port")
+    ap.add_argument("--video-path", help="stream this video file (looped) instead of synthetic frames")
     args = ap.parse_args(argv)
     sender = Sender(dataclass_from_args(StreamCfg, args), ModeCfg(args.mode),
-                    parse_addr(args.dest), parse_addr(args.bind), dataclass_from_args(FecCfg, args, "fec-"))
+                    parse_addr(args.dest), parse_addr(args.bind), dataclass_from_args(FecCfg, args, "fec-"),
+                    parse_addr(args.telemetry) if args.telemetry else None, args.video_path)
     summary = run(sender.run())
     text = json.dumps(summary, indent=2)
     if args.out:

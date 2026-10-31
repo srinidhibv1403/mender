@@ -15,7 +15,7 @@ from .controller import DEPTHS, FecController
 from .estimator import GilbertEstimator
 
 DEFAULT_RTT_MS = 100.0
-PROCESSING_MARGIN_MS = 5.0
+PROCESSING_MARGIN_MS = 5.0   # mu, as in the receiver (delay variation is inside RTT^)
 
 
 class Policy:
@@ -104,7 +104,7 @@ class AdaptiveFec(Policy):
         ge = self.estimator.ge() if self.burst_aware else self.estimator.bernoulli()
         rtt = rtt_hat_ms or DEFAULT_RTT_MS
         owd = (srtt_ms or DEFAULT_RTT_MS) / 2
-        margin = PROCESSING_MARGIN_MS + 2 * jitter_ms
+        margin = PROCESSING_MARGIN_MS
         ch = self.controller.choose(ge, rtt, owd, margin)
         self.trace.append({"t_us": now_us, "p": ge.p, "r": ge.r, "loss_est": ge.loss, "burst_est": ge.burst_len,
                            "rtt_ms": rtt, "owd_ms": owd, "margin_ms": margin, **ch.as_dict()})
