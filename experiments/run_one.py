@@ -17,7 +17,8 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from hfec.config import ImpairCfg, StreamCfg, add_dataclass_args, dataclass_from_args, str2bool, to_cli_args, to_dict
+from hfec.config import (FecCfg, ImpairCfg, StreamCfg, add_dataclass_args, dataclass_from_args, str2bool,
+                         to_cli_args, to_dict)
 from hfec.metrics import final_metrics
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,10 +48,11 @@ def path_impairments(loss_pct=0.0, burst=False, burst_len=4.0, rtt_ms=0.0, jitte
 
 
 def run_one(stream: StreamCfg, mode: str, out_dir: Path, port: int = 50000,
-            fwd: ImpairCfg | None = None, rev: ImpairCfg | None = None) -> dict:
+            fwd: ImpairCfg | None = None, rev: ImpairCfg | None = None, fec: FecCfg | None = None) -> dict:
     """Ports used: port (receiver), port+1 (proxy front), port+2 (proxy control)."""
     fwd = fwd or ImpairCfg()
     rev = rev or ImpairCfg()
+    fec = fec or FecCfg()
     out_dir.mkdir(parents=True, exist_ok=True)
     limit = str(stream.duration_s + 30)
     procs = []
@@ -65,7 +67,7 @@ def run_one(stream: StreamCfg, mode: str, out_dir: Path, port: int = 50000,
             *to_cli_args(fwd, "fwd-"), *to_cli_args(rev, "rev-"))))
         tx = subprocess.run(_module(
             "hfec.sender", "--dest", f"127.0.0.1:{port + 1}", "--mode", mode,
-            "--out", str(out_dir / "sender.json"), *to_cli_args(stream)), cwd=ROOT)
+            "--out", str(out_dir / "sender.json"), *to_cli_args(stream), *to_cli_args(fec, "fec-")), cwd=ROOT)
         if tx.returncode != 0:
             raise RuntimeError("sender failed")
         for p in procs:
@@ -79,7 +81,7 @@ def run_one(stream: StreamCfg, mode: str, out_dir: Path, port: int = 50000,
     receiver = json.loads((out_dir / "receiver.json").read_text())
     proxy = json.loads((out_dir / "proxy.json").read_text())
     metrics = {
-        "mode": mode, "stream": to_dict(stream), "fwd": to_dict(fwd), "rev": to_dict(rev),
+        "mode": mode, "stream": to_dict(stream), "fec": to_dict(fec), "fwd": to_dict(fwd), "rev": to_dict(rev),
         **final_metrics(sender, receiver),
         "channel": {"loss_rate": proxy["fwd"]["loss_rate"], "mean_burst_len": proxy["fwd"]["mean_burst_len"],
                     "applied_delay_ms": proxy["fwd"]["applied_delay_ms"]},
@@ -101,12 +103,14 @@ def main(argv=None) -> None:
     ap.add_argument("--reorder", type=str2bool, default=False)
     ap.add_argument("--rev-loss-pct", type=float, default=0.0)
     add_dataclass_args(ap, StreamCfg)
+    add_dataclass_args(ap, FecCfg, prefix="fec-")
     args = ap.parse_args(argv)
     stream = dataclass_from_args(StreamCfg, args)
     fwd, rev = path_impairments(args.loss_pct, args.burst, args.burst_len, args.rtt_ms, args.jitter_ms,
                                 args.reorder, args.rev_loss_pct, stream.seed)
     name = args.name or time.strftime(f"{args.mode}_%Y%m%d_%H%M%S")
-    metrics = run_one(stream, args.mode, ROOT / "results" / name, args.port, fwd, rev)
+    metrics = run_one(stream, args.mode, ROOT / "results" / name, args.port, fwd, rev,
+                      dataclass_from_args(FecCfg, args, "fec-"))
     print(json.dumps(metrics, indent=2))
 
 

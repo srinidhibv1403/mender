@@ -1,7 +1,8 @@
 """Receiver: UDP socket -> per-packet availability tracking -> playout at capture + D.
 
-Stage 1 handles original DATA only. FEC decoding, loss detection with the
-deadline-aware recovery engine and feedback are added in later stages.
+Original DATA and PARITY packets feed the FEC block decoder; recovered packets count as
+"via fec". Loss detection with the deadline-aware recovery engine and feedback are
+added in stage 4.
 
     python -m hfec.receiver --listen 127.0.0.1:50000 --out receiver.json --log packets.csv
 """
@@ -15,7 +16,8 @@ import sys
 
 from . import protocol as P
 from .clock import now_us, run
-from .metrics import VIA_ORIG, ReceiverMetrics
+from .fec.block import BlockDecoder
+from .metrics import VIA_FEC, VIA_ORIG, ReceiverMetrics
 from .net import Addr, open_udp, parse_addr
 
 
@@ -38,6 +40,8 @@ class Receiver(asyncio.DatagramProtocol):
         self.m = ReceiverMetrics()
         self.frames: dict[int, FrameState] = {}
         self.available: set[int] = set()   # media_seq values usable at the receiver
+        self.decoder = BlockDecoder()
+        self.parity_received = 0
         self.first_rx_us: int | None = None
         self.last_rx_us = 0
         self.peer: Addr | None = None      # where feedback goes (sender or proxy)
@@ -63,6 +67,14 @@ class Receiver(asyncio.DatagramProtocol):
         if pkt.ptype == P.DATA:
             self.m.on_original_transit(now, pkt.capture_ts)
             self._source_available(pkt, now, VIA_ORIG)
+            recovered = self.decoder.add_source(pkt, now)
+        elif pkt.ptype == P.PARITY:
+            self.parity_received += 1
+            recovered = self.decoder.add_parity(pkt, now)
+        else:
+            recovered = []
+        for rec in recovered:
+            self._source_available(rec, now, VIA_FEC)
 
     def error_received(self, exc: Exception) -> None:
         pass
@@ -107,6 +119,7 @@ class Receiver(asyncio.DatagramProtocol):
             while True:
                 await asyncio.sleep(0.1)
                 now = now_us()
+                self.decoder.expire(now - 5_000_000)
                 if (now - start) / 1e6 > self.max_runtime:
                     break
                 if self.first_rx_us is not None and (now - self.last_rx_us) / 1e6 > self.idle_timeout:
@@ -118,7 +131,8 @@ class Receiver(asyncio.DatagramProtocol):
         return self.summary()
 
     def summary(self) -> dict:
-        return {"role": "receiver", "bad_datagrams": self.bad_datagrams, **self.m.summary()}
+        return {"role": "receiver", "bad_datagrams": self.bad_datagrams, "parity_received": self.parity_received,
+                "decode_failures": self.decoder.decode_failures, **self.m.summary()}
 
 
 def main(argv=None) -> None:

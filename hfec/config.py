@@ -60,6 +60,15 @@ class ImpairCfg:
 
 
 @dataclass
+class FecCfg:
+    """Parameters of the fixed-FEC baseline (and the starting point of adaptive modes)."""
+    k: int = 10
+    n: int = 12
+    depth: int = 1
+    flush_ms: int = 0     # close a partly filled block group after this long; 0 = deadline_ms / 2
+
+
+@dataclass
 class ModeCfg:
     mode: str = "plain"
 

@@ -37,8 +37,14 @@ python -m pytest
 python -m experiments.run_one --mode plain --duration-s 10 --deadline-ms 150 `
     --loss-pct 10 --burst true --burst-len 4 --rtt-ms 50 --jitter-ms 5
 
+# fixed FEC: RS(10,12), interleaving depth 1 (change with --fec-k/--fec-n/--fec-depth)
+python -m experiments.run_one --mode fixed_fec --fec-k 10 --fec-n 12 --fec-depth 1 --loss-pct 5 --rtt-ms 50
+
 # proxy validation table (configured vs measured) -> report/tables/proxy_validation.*
 python -m experiments.validate_proxy
+
+# FEC codec speed table -> report/tables/fec_speed.*
+python -m experiments.bench_fec
 
 # or start the processes by hand (proxy settings can be changed live on its UDP control port)
 python -m hfec.receiver --listen 127.0.0.1:50000
@@ -51,7 +57,8 @@ python scripts/timer_check.py
 
 ## Layout
 ```
-hfec/         core package: protocol, clock, net, source, sender, receiver, metrics (+ fec, proxy, ... in later stages)
+hfec/         core package: protocol, clock, net, source, sender, receiver, metrics, channel, proxy, policy
+hfec/fec/     GF(256) arithmetic, XOR and Cauchy Reed–Solomon codecs, interleaved block builder/decoder
 experiments/  run_one.py (one run), sweeps and plotting (later stages)
 api/          control/metrics server and test page (stage 7)
 tests/        pytest suite
