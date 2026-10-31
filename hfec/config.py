@@ -36,12 +36,44 @@ class StreamCfg:
 
 
 @dataclass
+class ImpairCfg:
+    """Impairment applied by the proxy to one direction of the path.
+
+    Loss: ``loss_pct`` = 0 -> no loss; ``burst`` False -> independent (Bernoulli) loss;
+    ``burst`` True -> simplified Gilbert model with mean loss ``loss_pct`` and mean burst
+    length ``burst_len`` packets. Setting ``ge_p`` > 0 instead selects a full 4-parameter
+    Gilbert-Elliott channel (ge_p, ge_r, ge_hg, ge_hb) and ignores loss_pct/burst.
+    Delay: one-way ``delay_ms`` plus Gaussian jitter with std-dev ``jitter_ms`` (clipped at 0).
+    With ``reorder`` False, packets leave in arrival order (later packets wait if needed).
+    """
+    loss_pct: float = 0.0
+    burst: bool = False
+    burst_len: float = 4.0
+    delay_ms: float = 0.0
+    jitter_ms: float = 0.0
+    reorder: bool = False
+    ge_p: float = 0.0
+    ge_r: float = 0.0
+    ge_hg: float = 0.0
+    ge_hb: float = 1.0
+    seed: int = 1
+
+
+@dataclass
 class ModeCfg:
     mode: str = "plain"
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
             raise ValueError(f"unknown mode {self.mode!r}; choose from {MODES}")
+
+
+def str2bool(text: str) -> bool:
+    if text.lower() in ("1", "true", "yes", "on"):
+        return True
+    if text.lower() in ("0", "false", "no", "off"):
+        return False
+    raise argparse.ArgumentTypeError(f"expected a boolean, got {text!r}")
 
 
 def add_dataclass_args(parser: argparse.ArgumentParser, cls, prefix: str = "") -> None:
@@ -51,7 +83,7 @@ def add_dataclass_args(parser: argparse.ArgumentParser, cls, prefix: str = "") -
         parser.add_argument(
             f"--{prefix}{f.name.replace('_', '-')}",
             dest=f"{prefix.replace('-', '_')}{f.name}",
-            type=type(default),
+            type=str2bool if isinstance(default, bool) else type(default),
             default=default,
             help=f"(default: {default})",
         )
@@ -64,3 +96,11 @@ def dataclass_from_args(cls, args: argparse.Namespace, prefix: str = ""):
 
 def to_dict(cfg) -> dict:
     return asdict(cfg)
+
+
+def to_cli_args(cfg, prefix: str = "") -> list[str]:
+    """Inverse of add_dataclass_args: turn a config into ``--field value`` arguments."""
+    out = []
+    for key, value in asdict(cfg).items():
+        out += [f"--{prefix}{key.replace('_', '-')}", str(value)]
+    return out

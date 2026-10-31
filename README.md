@@ -33,12 +33,17 @@ pip install -r requirements.txt
 # unit + integration tests
 python -m pytest
 
-# one run: sender -> receiver over loopback, results in results/<name>/
-python -m experiments.run_one --mode plain --duration-s 10 --deadline-ms 150
+# one run: sender -> impairment proxy -> receiver over loopback, results in results/<name>/
+python -m experiments.run_one --mode plain --duration-s 10 --deadline-ms 150 `
+    --loss-pct 10 --burst true --burst-len 4 --rtt-ms 50 --jitter-ms 5
 
-# or start the two processes by hand
+# proxy validation table (configured vs measured) -> report/tables/proxy_validation.*
+python -m experiments.validate_proxy
+
+# or start the processes by hand (proxy settings can be changed live on its UDP control port)
 python -m hfec.receiver --listen 127.0.0.1:50000
-python -m hfec.sender --dest 127.0.0.1:50000 --duration-s 10
+python -m hfec.proxy --listen 127.0.0.1:50001 --forward 127.0.0.1:50000 --fwd-loss-pct 5 --fwd-delay-ms 25 --rev-delay-ms 25
+python -m hfec.sender --dest 127.0.0.1:50001 --duration-s 10
 
 # check timer accuracy on this machine
 python scripts/timer_check.py
