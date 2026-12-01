@@ -5,7 +5,8 @@ Each process, when started with ``--telemetry host:port``, opens one extra UDP s
   * pushes a JSON snapshot every 200 ms:  {"role": "sender", "t_us": ..., "stats": {...}}
   * accepts JSON commands on the same socket, e.g. {"cmd": "stop"} (sender: end the stream)
   * (receiver with --video-out) sends played-out video frames as binary datagrams:
-        b"FRM" | frame_id u32 | status u8 (1 = complete and on time, 0 = concealed) | JPEG bytes
+        b"FRM" | frame_id u32 | status u8 (1 = complete and on time, 0 = concealed) | frame payload
+    (the payload is a JPEG, or a JPEG plus its audio slice: see hfec.media)
 
 All of it is optional: without --telemetry the processes behave exactly as in the experiments.
 """

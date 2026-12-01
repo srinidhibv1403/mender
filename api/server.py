@@ -5,7 +5,11 @@
   WebSocket  /ws                  live `metrics` every 200 ms, `state`, `event`, `ack`; accepts commands
   HTTP       GET  /api/state      POST /api/control     GET /api/metrics     GET /api/results/latest
              GET  /video.mjpg     (MJPEG stream of the received video; source = "video")
+  WebSocket  /ws/audio            binary: the received audio, one message per played-out frame
              GET  /api/video/latest.jpg
+             POST /api/video/upload   (raw file body, X-Filename header) -> video_path for `start`/`set`
+             GET  /api/video/source   the current source video file (assets/ only), for side-by-side playback
+             GET  /api/video/source.mjpg   the same, decoded by OpenCV and streamed as MJPEG (any codec)
              GET  /               bare-bones test page (api/static/test.html)
 
 A session runs the same three processes as the experiments (receiver, impairment proxy,
@@ -19,6 +23,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import struct
 import sys
 import time
 from collections import deque
@@ -30,14 +35,21 @@ from hfec.clock import now_us, run
 from hfec.config import ABLATION_MODES, MODES
 from hfec.metrics import final_metrics
 from hfec.net import open_udp
+from hfec.media import unpack_av
 from hfec.telemetry import FRAME_HDR, FRAME_MAGIC
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
-DEFAULT_VIDEO = ROOT / "assets" / "demo.mp4"
+ASSETS = ROOT / "assets"
+DEFAULT_VIDEO = ASSETS / "demo.mp4"
+UPLOADS = ASSETS / "uploads"
+VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 PUSH_INTERVAL_S = 0.2
 WINDOW_S = 1.0
 RECEIVER_PORT = 52000   # proxy: +1, proxy control: +2
+# /ws/audio message: frame_id u32 | ok u8 | sample_rate u32 | samples u32 | PCM s16le mono (only when ok)
+AUDIO_HDR = struct.Struct("!IBII")
 
 DEFAULTS = {
     "mode": "hybrid", "source": "synthetic", "video_path": None, "fps": 30, "bitrate_kbps": 2000,
@@ -53,6 +65,32 @@ LIVE_KEYS = {"loss_pct", "burst", "burst_len", "rtt_ms", "jitter_ms", "reorder"}
 
 class CommandError(ValueError):
     pass
+
+
+def safe_upload_name(name: str) -> str:
+    """Keep only a plain, short file name: no directories, no odd characters."""
+    stem, ext = Path(name or "video").stem, Path(name or "").suffix.lower()
+    if ext not in VIDEO_EXTS:
+        raise CommandError(f"unsupported video type {ext or '(none)'!r}; use one of {sorted(VIDEO_EXTS)}")
+    stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in stem)[:60].strip("_") or "video"
+    return f"{time.strftime('%Y%m%d-%H%M%S')}_{stem}{ext}"
+
+
+def probe_video(path: Path) -> dict:
+    """Check that OpenCV can decode the file; return its basic properties."""
+    try:
+        import cv2
+    except ImportError as e:
+        raise CommandError("opencv-python is not installed (pip install opencv-python)") from e
+    cap = cv2.VideoCapture(str(path))
+    try:
+        ok, _ = cap.read()
+        if not ok:
+            raise CommandError("the file could not be decoded as a video")
+        return {"fps": round(cap.get(cv2.CAP_PROP_FPS) or 0, 2), "frames": int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0),
+                "width": int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0), "height": int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)}
+    finally:
+        cap.release()
 
 
 def validate(params: dict) -> dict:
@@ -215,19 +253,26 @@ class Server:
         self.frame: bytes | None = None
         self.frame_event = asyncio.Event()
         self.video_counts = {"frames_shown": 0, "frames_concealed": 0}
+        self.audio_clients: set[web.WebSocketResponse] = set()
+        self.audio_rate = 0          # sample rate of the received audio (0: no audio track seen)
+        self.audio_samples = 0       # samples per frame, used for the silence of a lost frame
 
     # --- telemetry from the processes -----------------------------------------------
 
     def on_datagram(self, data: bytes, addr) -> None:
         if data[:3] == FRAME_MAGIC:
             _, frame_id, ok = FRAME_HDR.unpack_from(data)
+            pcm = b""
             if ok:
-                self.frame = data[FRAME_HDR.size:]
+                self.frame, pcm, rate = unpack_av(data[FRAME_HDR.size:])
+                if rate:
+                    self.audio_rate, self.audio_samples = rate, len(pcm) // 2
                 self.video_counts["frames_shown"] += 1
                 self.frame_event.set()
                 self.frame_event = asyncio.Event()
             else:
                 self.video_counts["frames_concealed"] += 1
+            self.push_audio(frame_id, bool(ok and pcm), pcm)
             return
         try:
             msg = json.loads(data)
@@ -312,7 +357,7 @@ class Server:
         msg = {"type": "metrics", "t": round(t, 3), "session_id": self.session.id, "window": window,
                "total": total, "controller": controller, "channel": channel}
         if self.session.cfg["source"] == "video":
-            msg["video"] = dict(self.video_counts)
+            msg["video"] = {**self.video_counts, "audio": self.audio_rate > 0}
         return msg
 
     async def broadcast(self, msg: dict) -> None:
@@ -348,6 +393,7 @@ class Server:
         self.addrs.clear()
         self.history.clear()
         self.video_counts = {"frames_shown": 0, "frames_concealed": 0}
+        self.audio_rate = self.audio_samples = 0
         self.frame = None
         self.session = Session(self.cfg, self.telemetry_port)
         try:
@@ -402,6 +448,32 @@ class Server:
 
     # --- HTTP / WebSocket handlers -------------------------------------------------------
 
+    def push_audio(self, frame_id: int, ok: bool, pcm: bytes) -> None:
+        """Forward one played-out frame's audio; a lost frame becomes a silence of the same length."""
+        if not self.audio_clients or not self.audio_rate:
+            return
+        n = len(pcm) // 2 if ok else self.audio_samples
+        msg = AUDIO_HDR.pack(frame_id, int(ok), self.audio_rate, n) + (pcm if ok else b"")
+        for ws in list(self.audio_clients):
+            asyncio.ensure_future(self._send_bytes(ws, msg))
+
+    async def _send_bytes(self, ws: web.WebSocketResponse, msg: bytes) -> None:
+        try:
+            await ws.send_bytes(msg)
+        except (ConnectionError, RuntimeError):
+            self.audio_clients.discard(ws)
+
+    async def audio_ws(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        self.audio_clients.add(ws)
+        try:
+            async for _ in ws:      # nothing to receive; keeps the socket open until the client leaves
+                pass
+        finally:
+            self.audio_clients.discard(ws)
+        return ws
+
     async def ws_handler(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
@@ -454,7 +526,7 @@ class Server:
                 resp = await handler(request)
             if not resp.prepared:
                 resp.headers["Access-Control-Allow-Origin"] = "*"
-                resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+                resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Filename"
                 resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             return resp
 
@@ -475,11 +547,95 @@ class Server:
         async def options(request):
             return web.Response()
 
+        async def upload_video(request):
+            try:
+                name = safe_upload_name(request.headers.get("X-Filename", ""))
+            except CommandError as e:
+                return web.json_response({"ok": False, "error": str(e)}, status=400)
+            UPLOADS.mkdir(parents=True, exist_ok=True)
+            dest, size = UPLOADS / name, 0
+            try:
+                with dest.open("wb") as f:
+                    async for chunk in request.content.iter_chunked(1 << 16):
+                        size += len(chunk)
+                        if size > MAX_UPLOAD_BYTES:
+                            raise CommandError(f"file too large (limit {MAX_UPLOAD_BYTES // 2**20} MB)")
+                        f.write(chunk)
+                if size == 0:
+                    raise CommandError("empty upload")
+                info = probe_video(dest)
+            except CommandError as e:
+                dest.unlink(missing_ok=True)
+                return web.json_response({"ok": False, "error": str(e)}, status=400)
+            return web.json_response({"ok": True, "error": None, "video_path": str(dest), "name": name,
+                                      "bytes": size, **info})
+
+        def source_path(request) -> Path | None:
+            """Source video for previews: ?default=1, ?path=..., or the configured one. Only files under
+            assets/ are served, so a request can never expose other local files."""
+            if request.query.get("default"):
+                chosen = None
+            else:
+                chosen = request.query.get("path") or self.cfg.get("video_path")
+            path = Path(chosen or DEFAULT_VIDEO).resolve()
+            if not path.is_file() or not path.is_relative_to(ASSETS.resolve()):
+                return None
+            return path
+
+        async def source_video(request):
+            path = source_path(request)
+            return web.FileResponse(path) if path else web.Response(status=404)
+
+        async def source_mjpeg(request):
+            # Decoded with OpenCV, so any codec the sender can read also previews in the browser.
+            path = source_path(request)
+            if not path:
+                return web.Response(status=404)
+            try:
+                import cv2
+            except ImportError:
+                return web.Response(status=501, text="opencv-python is not installed")
+            cap = cv2.VideoCapture(str(path))
+            fps = min(30.0, cap.get(cv2.CAP_PROP_FPS) or 30.0)
+            width = max(64, min(1280, int(request.query.get("width", 320))))
+
+            def next_jpeg() -> bytes | None:
+                ok, img = cap.read()
+                if not ok:                                   # loop, like the sender does
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                    ok, img = cap.read()
+                    if not ok:
+                        return None
+                h, w = img.shape[:2]
+                img = cv2.resize(img, (width, max(1, round(h * width / w))))
+                ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                return buf.tobytes() if ok else None
+
+            resp = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame",
+                                               "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*"})
+            await resp.prepare(request)
+            loop = asyncio.get_running_loop()
+            try:
+                while True:
+                    t0 = loop.time()
+                    jpg = await asyncio.to_thread(next_jpeg)
+                    if jpg is None:
+                        break
+                    await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                     + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                    await asyncio.sleep(max(0.0, 1 / fps - (loop.time() - t0)))
+            except (ConnectionError, asyncio.CancelledError):
+                pass
+            finally:
+                cap.release()
+            return resp
+
         async def index(request):
             return web.FileResponse(STATIC / "test.html")
 
         app = web.Application(middlewares=[cors])
         app.router.add_get("/ws", self.ws_handler)
+        app.router.add_get("/ws/audio", self.audio_ws)
         app.router.add_get("/api/state", get_state)
         app.router.add_post("/api/control", self.http_control)
         app.router.add_route("OPTIONS", "/api/control", options)
@@ -487,6 +643,10 @@ class Server:
         app.router.add_get("/api/results/latest", get_result)
         app.router.add_get("/api/video/latest.jpg", get_frame)
         app.router.add_get("/video.mjpg", self.mjpeg)
+        app.router.add_post("/api/video/upload", upload_video)
+        app.router.add_route("OPTIONS", "/api/video/upload", options)
+        app.router.add_get("/api/video/source", source_video)
+        app.router.add_get("/api/video/source.mjpg", source_mjpeg)
         app.router.add_get("/", index)
         return app
 

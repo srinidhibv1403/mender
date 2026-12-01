@@ -25,9 +25,12 @@ FIG = ROOT / "report" / "figures"
 TAB = ROOT / "report" / "tables"
 OUT = ROOT / "final docs" / "NP_AAT_Report_Hybrid_FEC_ARQ.docx"
 
+PROJECT = "Mender"
 TITLE = "Loss-Adaptive, Deadline-Aware Hybrid FEC/ARQ for Real-Time Streams over UDP"
-TEAM = [("NAME 1", "USN 1"), ("NAME 2", "USN 2"), ("NAME 3", "USN 3"), ("NAME 4", "USN 4")]
-GUIDE = ("Dr. Anitha H M", "Associate Professor")
+FULL_TITLE = f"{PROJECT}: {TITLE}"
+TEAM = [("Shashank Ravindra Karanam", "1BM23CS312"), ("Sohan R", "1BM23CS336"), ("Srinidhi BV", "1BM23CS339"),
+        ("Srujan KR", "1BM23CS340")]
+GUIDE = ("Bhavana Ramesh Haleritti", "Assistant Professor")
 HOD = "Dr. Shubha Rao V"
 COURSE = ("23CS7PCNWP", "Network Programming")
 DATE = "November 2026"
@@ -100,7 +103,8 @@ def cover(r: Report) -> None:
     r.para("Bull Temple Road, Basavanagudi, Bengaluru - 560019", C, size=11, space_after=18)
     r.para("Alternate Assessment Report on Network Programming", C, size=14, bold=True, space_after=6)
     r.para(f"Course: {COURSE[1]} ({COURSE[0]})", C, size=12, space_after=18)
-    r.para(TITLE, C, size=18, bold=True, space_after=18, line=1.2)
+    r.para(PROJECT.upper(), C, size=26, bold=True, space_after=4)
+    r.para(TITLE, C, size=16, bold=True, space_after=18, line=1.2)
     r.para("Submitted in partial fulfilment of the requirements for the award of degree", C, size=12, space_after=4)
     r.para("BACHELOR OF ENGINEERING", C, size=13, bold=True, space_after=0)
     r.para("IN", C, size=12, space_after=0)
@@ -127,7 +131,7 @@ def certificate(r: Report) -> None:
     r.para("CERTIFICATE", C, size=16, bold=True, space_after=18)
     names = ", ".join(f"{n} ({u})" for n, u in TEAM)
     r.para(f"This is to certify that the Presentation Report under Alternate Assessment Tool entitled "
-           f"“{TITLE}” is a bona-fide work carried out by {names} in partial fulfilment for the award of "
+           f"“{FULL_TITLE}” is a bona-fide work carried out by {names} in partial fulfilment for the award of "
            f"degree of Bachelor of Engineering in Computer Science and Engineering from Visvesvaraya Technological "
            f"University, Belagavi during the year 2026-2027. It is certified that all corrections/suggestions "
            f"indicated for Internal Assessments have been incorporated in the report deposited in the departmental "
@@ -146,7 +150,7 @@ def declaration(r: Report) -> None:
     r.para("DECLARATION", C, size=16, bold=True, space_after=18)
     names = ", ".join(f"{n} ({u})" for n, u in TEAM[:-1]) + f" and {TEAM[-1][0]} ({TEAM[-1][1]})"
     r.para(f"We, {names}, students of the seventh semester B.E., Department of Computer Science and Engineering, "
-           f"B.M.S. College of Engineering, Bengaluru, hereby declare that the AAT work entitled “{TITLE}” "
+           f"B.M.S. College of Engineering, Bengaluru, hereby declare that the AAT work entitled “{FULL_TITLE}” "
            f"has been carried out by us under the guidance of {GUIDE[0]}, {GUIDE[1]}, Department of Computer "
            f"Science and Engineering, during the academic year 2026-2027, for the course {COURSE[1]} ({COURSE[0]}).")
     r.para("We also declare that, to the best of our knowledge and belief, the work reported here is not part of "
@@ -170,7 +174,8 @@ def ch1_abstract(r: Report, D: Data, N: dict) -> None:
            "lost packet can be repaired in two ways: forward error correction (FEC), which sends redundancy in "
            "advance, or retransmission (ARQ), which costs a round trip. Deployed systems mix the two with fixed "
            "rules, model loss as independent, and often retransmit data that is already too late to play.")
-    r.para("This work designs and implements, in Python with real UDP sockets, a hybrid FEC/ARQ transport that "
+    r.para("This work designs and implements Mender, a hybrid FEC/ARQ transport written in Python with real UDP "
+           "sockets, that "
            "(i) estimates a Gilbert-Elliott burst-loss model online from receiver feedback and chooses the "
            "Reed-Solomon code (k, n) and interleaving depth from it, (ii) decides for every missing packet whether "
            "to wait for FEC, send a NACK, or give up, using the packet's own deadline and the measured RTT, and "
@@ -208,7 +213,8 @@ def ch2_objectives(r: Report) -> None:
         "To compare the proposed hybrid with four baselines (plain UDP, fixed FEC, naive ARQ, loss-rate-only "
         "adaptive FEC) on on-time delivery, latency, jitter, goodput and overhead, with repeated runs and "
         "confidence intervals.",
-        "To expose live metrics and controls through a documented WebSocket/HTTP API for a frontend dashboard.",
+        "To expose live metrics and controls through a documented WebSocket/HTTP API, and to build a web dashboard "
+        "that streams a video, with its sound, through the lossy channel while the user changes it.",
     ], numbered=True)
     r.section("Scope")
     r.para("The system targets one-way real-time media (video or audio frames at a constant frame rate) between "
@@ -265,8 +271,9 @@ def ch3_introduction(r: Report) -> None:
         "**Processes:** sender, receiver and impairment proxy are separate OS processes, so timing is not "
         "distorted by Python's global interpreter lock.",
         "**Experiments and plots:** PyYAML sweep files, pandas, matplotlib; Word report built with python-docx.",
-        "**Live interface:** aiohttp WebSocket and HTTP server, OpenCV for the optional video-file source.",
-        "**Testing:** pytest (133 unit and integration tests), git for version control.",
+        "**Live interface:** aiohttp WebSocket and HTTP server; OpenCV (picture) and PyAV (sound) for the "
+        "optional video-file source; a React, Vite and three.js website and dashboard.",
+        "**Testing:** pytest (137 unit and integration tests), git for version control.",
         "**Platform:** Windows 11 laptop, loopback interface (127.0.0.1).",
     ])
 
@@ -398,7 +405,7 @@ def ch6_problem(r: Report) -> None:
 def ch7_method(r: Report) -> None:
     r.chapter("Methodology and Implementation")
     r.section("Proposed Architecture")
-    r.para("The system has three data-path processes and a control server (Figure 7.1). The **sender** "
+    r.para("Mender has three data-path processes and a control server (Figure 7.1). The **sender** "
            "packetises each frame into 1200-byte payloads, groups source packets into FEC blocks, interleaves "
            "d blocks, adds Reed-Solomon parity, paces packets onto the wire and keeps a copy of each packet "
            "until its deadline for possible retransmission. The **impairment proxy** relays datagrams in both "
@@ -424,6 +431,11 @@ def ch7_method(r: Report) -> None:
            "held at the receiver (as RTCP LSR/DLSR, giving the sender an RTT sample), and the RFC 3550 "
            "interarrival jitter. NACK packets use RFC 4585 generic-NACK entries [5]: a 32-bit packet id and a "
            "16-bit bitmap of the following lost packets.")
+    r.para("For the live demonstration the source can be a video file. Each frame's payload then carries one "
+           "JPEG picture and the audio that plays during that frame, packed as `HFAV | jpeg_len | sample_rate | "
+           "JPEG | PCM` (16 kHz mono, 16-bit). The protocol does not look inside the payload: picture and sound "
+           "are packetised, protected by FEC and ARQ and released at the playout deadline together, so a frame "
+           "that misses its deadline freezes the picture and leaves an audible gap of the same length.")
     r.section("Mathematical Model")
     r.subsection("Gilbert-Elliott channel")
     r.para("The channel is a two-state Markov chain (Figure 7.3) with P(G->B) = p and P(B->G) = r, and loss "
@@ -613,13 +625,18 @@ def ch9_results(r: Report, D: Data, N: dict) -> None:
     r.chapter("Output and Results")
     r.section("System Output")
     r.para("The system runs as three processes started by the experiment runner or by the control server. "
-           "Figure 9.1 shows the test page attached to the API during a live session with a video-file source: "
-           "the controller's current code, the loss and burst estimates, the per-second and session metrics, "
-           "and the received video, which freezes on frames that could not be completed in time.")
+           "Figure 9.1 shows the Mender dashboard during a live session with the demo video at 5% burst loss. "
+           "The received video plays on the left, with its sound and a small picture-in-picture of the original, "
+           "next to sliders for loss, burst length, RTT and jitter that change the impairment proxy without "
+           "restarting the session. On the right are the on-time packet and frame ratios, latency percentiles "
+           "against the deadline, wire loss against the estimator's belief, and the bandwidth spent on parity "
+           "and retransmissions; hovering any chart shows the value, average and maximum at that moment in "
+           "every chart at once. A frame that misses its deadline freezes the picture, outlines it in red and "
+           "silences the sound for one frame.")
     shot = FIG / "F0_live_dashboard.png"
     if shot.exists():
-        r.figure(shot, "Live session through the WebSocket API (test page): metrics, controller state and "
-                 "received video", 6.0)
+        r.figure(shot, "Mender dashboard during a live session: received video with sound, live channel "
+                 "controls, and synchronised telemetry charts", 6.2)
     r.section("Comparative Analysis: Loss Rate")
     r.para(f"Figure 9.2 shows the on-time packet ratio against loss rate. With independent loss all recovering "
            f"schemes stay close to 100% up to 5% loss; beyond that fixed FEC falls off because 2 parity packets "
@@ -748,7 +765,8 @@ def ch9_results(r: Report, D: Data, N: dict) -> None:
 
 def ch10_conclusion(r: Report, N: dict) -> None:
     r.chapter("Conclusion")
-    r.para("This assessment built a complete real-time transport over UDP sockets: a sender, a receiver and an "
+    r.para("This assessment built Mender, a complete real-time transport over UDP sockets: a sender, a receiver "
+           "and an "
            "impairment proxy as separate processes, a binary protocol in network byte order with data, parity, "
            "retransmission, feedback and NACK packets, a Reed-Solomon codec with interleaving, an online "
            "Gilbert-Elliott estimator, an analytical model of residual loss, and a controller and per-packet "
@@ -791,6 +809,8 @@ def ch10_conclusion(r: Report, N: dict) -> None:
         "[29].",
         "Use a change detector instead of a fixed decay so the estimator reacts faster to new burst phases.",
         "Evaluate across two machines and over Wi-Fi, and cross-check the proxy with Linux tc netem.",
+        "Compress the demo audio (for example with Opus) instead of sending raw PCM, and give speech its own "
+        "shorter deadline.",
     ])
 
 

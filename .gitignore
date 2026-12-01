@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 results/
 assets/*.mp4
+assets/uploads/

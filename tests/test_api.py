@@ -6,7 +6,7 @@ import json
 import aiohttp
 import pytest
 
-from api.server import serve
+from api.server import AUDIO_HDR, serve
 from hfec.clock import PreciseLoop, enable_high_res_timer
 
 PORT = 8799
@@ -133,6 +133,67 @@ def test_video_source_frames_reach_the_browser_endpoint():
             assert m["video"]["frames_shown"] > 20
             async with http.get(f"{BASE}/api/video/latest.jpg") as r:
                 assert r.status == 200 and (await r.read())[:2] == b"\xff\xd8"   # JPEG
+            if m["video"].get("audio"):                      # the demo clip has a soundtrack (PyAV installed)
+                async with http.ws_connect(f"{BASE}/ws/audio") as aws:
+                    got = []
+                    while len(got) < 30:
+                        msg = await asyncio.wait_for(aws.receive(), 5)
+                        got.append(AUDIO_HDR.unpack_from(msg.data) + (len(msg.data) - AUDIO_HDR.size,))
+                assert any(g[1] for g in got), "no audio received"
+                for fid, good, rate, n, body in got:
+                    assert rate > 0 and n > 0 and body == (2 * n if good else 0)
+                ids = [g[0] for g in got]
+                assert ids == sorted(ids)                    # played out in order
             assert (await c.command("stop"))["ok"]
 
     run_loop(with_server(scenario))
+
+
+def test_video_upload_and_source_endpoints():
+    """Upload: a decodable video is stored under assets/uploads; bad names and bad data are refused."""
+    from pathlib import Path
+
+    demo = Path(__file__).resolve().parent.parent / "assets" / "demo.mp4"
+    if not demo.exists():
+        pytest.skip("assets/demo.mp4 missing")
+    pytest.importorskip("cv2")
+
+    uploaded = []
+
+    async def client(http):
+        async with http.post(f"{BASE}/api/video/upload", data=b"not a video", headers={"X-Filename": "x.exe"}) as r:
+            assert r.status == 400 and "unsupported" in (await r.json())["error"]
+        async with http.post(f"{BASE}/api/video/upload", data=b"garbage" * 100, headers={"X-Filename": "bad.mp4"}) as r:
+            assert r.status == 400 and "decoded" in (await r.json())["error"]
+        async with http.post(f"{BASE}/api/video/upload", data=demo.read_bytes(),
+                             headers={"X-Filename": "../../evil name.mp4"}) as r:
+            body = await r.json()
+            assert r.status == 200 and body["ok"], body
+            saved = Path(body["video_path"])
+            uploaded.append(saved)
+            assert saved.parent.name == "uploads" and saved.exists() and ".." not in saved.name
+            assert body["width"] > 0 and body["frames"] > 0
+        async with http.get(f"{BASE}/api/video/source") as r:          # default demo.mp4
+            assert r.status == 200 and len(await r.read()) == demo.stat().st_size
+        async with http.post(f"{BASE}/api/control", json={"cmd": "set", "params": {"video_path": str(saved)}}) as r:
+            assert (await r.json())["ok"]
+        async with http.get(f"{BASE}/api/video/source") as r:
+            assert r.status == 200
+        async with http.post(f"{BASE}/api/control", json={"cmd": "set", "params": {"video_path": "C:/Windows/win.ini"}}) as r:
+            assert (await r.json())["ok"]
+        async with http.get(f"{BASE}/api/video/source") as r:          # outside assets/: refused
+            assert r.status == 404
+        async with http.get(f"{BASE}/api/video/source?default=1") as r:
+            assert r.status == 200 and len(await r.read()) == demo.stat().st_size
+        async with http.get(f"{BASE}/api/video/source.mjpg?path={saved}") as r:    # decoded preview stream
+            assert r.status == 200 and r.headers["Content-Type"].startswith("multipart/x-mixed-replace")
+            chunk = await r.content.read(4096)
+            assert b"--frame" in chunk and b"image/jpeg" in chunk
+        async with http.get(f"{BASE}/api/video/source.mjpg?path=C:/Windows/win.ini") as r:
+            assert r.status == 404
+
+    try:
+        run_loop(with_server(client))
+    finally:  # after the server stops, so no preview stream still holds the file open (Windows)
+        for f in uploaded:
+            f.unlink(missing_ok=True)

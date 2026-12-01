@@ -1,4 +1,4 @@
-# Control & Metrics API (v1.0)
+# Control & Metrics API (v1.2)
 
 Interface between the frontend and the system. Implemented in `api/server.py`, tested end to end
 in `tests/test_api.py`. A bare-bones reference client is `api/static/test.html`.
@@ -10,6 +10,7 @@ python -m api.server [--host 127.0.0.1] [--port 8765]
 | What | Where |
 |---|---|
 | WebSocket (live push + commands) | `ws://127.0.0.1:8765/ws` |
+| WebSocket (received audio, binary) | `ws://127.0.0.1:8765/ws/audio` (section 4a) |
 | HTTP API | `http://127.0.0.1:8765/api/...` (CORS: `Access-Control-Allow-Origin: *`) |
 | Received video (MJPEG, `source = "video"`) | `http://127.0.0.1:8765/video.mjpg` (use as `<img src>`) |
 | Test page | `http://127.0.0.1:8765/` |
@@ -143,7 +144,8 @@ Over HTTP the ack is the response body (status 200 if ok, 400 otherwise).
     "loss_pct": 5.0, "burst": true, "burst_len": 4.0, "rtt_ms": 50, "jitter_ms": 5,
     "measured_loss": 0.051, "measured_burst_len": 3.9
   },
-  "video": { "frames_shown": 361, "frames_concealed": 11 }   // only when source = "video"
+  "video": { "frames_shown": 361, "frames_concealed": 11, "audio": true }   // only when source = "video";
+                                          // audio: the received frames carry sound
 }
 ```
 Notes:
@@ -163,6 +165,23 @@ Notes:
 ```
 `result` is the final result object (section 5), or `null` if the session could not be evaluated.
 
+## 4a. Received audio (`/ws/audio`)
+
+With `source = "video"` and a video file that has a sound track (PyAV installed), every frame
+carries the audio that plays during it: the sender packs `b"HFAV" | jpeg_len u32 | sample_rate u32 |
+JPEG | PCM` (16 kHz mono, signed 16-bit little-endian; see `hfec/media.py`) and the protocol treats
+that payload as one frame, so the sound gets exactly the same FEC/ARQ protection and deadline as the
+picture. The server forwards each played-out frame's slice to every client of `/ws/audio`, in
+playout order, as one binary message:
+
+```
+frame_id u32 | ok u8 | sample_rate u32 | samples u32 | PCM (2 * samples bytes, only when ok = 1)
+```
+(header fields in network byte order). `ok = 0` is a frame that missed its deadline: play
+`samples` of silence, so the gap is audible and the timeline stays in step. `sample_rate` makes a
+slice last exactly one frame interval of the stream (16000 Hz when the stream fps equals the file's).
+The socket sends nothing until a video session with sound is running; client messages are ignored.
+
 ## 4. HTTP endpoints
 
 | Method | Path | Result |
@@ -173,6 +192,9 @@ Notes:
 | GET | `/api/results/latest` | final result of the last finished session (`null` if none) |
 | GET | `/api/video/latest.jpg` | latest complete, on-time received frame (404 if none) |
 | GET | `/video.mjpg` | MJPEG stream of received frames (concealed frames are skipped: the image freezes) |
+| POST | `/api/video/upload` | raw file body, header `X-Filename: clip.mp4`; saves to `assets/uploads/` and returns `{ok, error, video_path, name, bytes, fps, frames, width, height}` (400 on a bad type, an undecodable file, or more than 500 MB). Pass `video_path` to `start`/`set` with `source: "video"` |
+| GET | `/api/video/source` | the configured source video file, for side-by-side playback; `?default=1` always gives `assets/demo.mp4` (only files under `assets/`; 404 otherwise) |
+| GET | `/api/video/source.mjpg` | the source video decoded with OpenCV and streamed as MJPEG at its frame rate (max 30 fps), looped; works for codecs browsers cannot play. Same `?default=1`, plus `?path=` (an uploaded `video_path`) and `?width=` (default 320, like the sender) |
 | GET | `/` | test page |
 
 ## 5. Final result (`finished.result`, `/api/results/latest`)
@@ -194,6 +216,8 @@ Notes:
 `skipped` = source packets that never became usable. Metric definitions: docstring of `hfec/metrics.py`.
 
 ## Changelog
+- v1.2: received audio: `/ws/audio`, `metrics.video.audio`, the `HFAV` frame payload (section 4a).
+- v1.1: video upload (`POST /api/video/upload`) and source playback (`GET /api/video/source`, `GET /api/video/source.mjpg`).
 - v1.0 (Stage 7): implemented. Changes from the drafts: `start`/`set` accept `target_loss` and `seed`;
   `state` adds `ablation_modes`, `session_id` is `null` when idle; `metrics` adds `session_id` and
   `video`; `total.latency_ms` is `null` (percentiles are in the final result); `total` reports
