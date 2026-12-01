@@ -8,6 +8,7 @@ const HDR = 13;        // frame_id u32 | ok u8 | sample_rate u32 | samples u32 (
 const LEAD_S = 0.08;   // small jitter buffer: the picture is shown as soon as it arrives
 const MAX_AHEAD_S = 0.5;
 const FADE = 48;       // samples of fade-in after a gap, so a repaired gap does not click
+const WS_PROTOCOL = location.protocol === "https:" ? "wss" : "ws";
 
 export function useReceivedAudio(active) {
   const ctxRef = useRef(null);
@@ -31,7 +32,7 @@ export function useReceivedAudio(active) {
     out.connect(ctx.destination);
     let next = 0, afterGap = true, closed = false, retry, ws;
     const open = () => {
-      ws = new WebSocket(`ws://${API_HOST}/ws/audio`);
+      ws = new WebSocket(`${WS_PROTOCOL}://${API_HOST}/ws/audio`);
       ws.binaryType = "arraybuffer";
       ws.onmessage = (ev) => {
         if (!(ev.data instanceof ArrayBuffer) || ev.data.byteLength < HDR) return;
