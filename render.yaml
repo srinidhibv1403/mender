@@ -3,7 +3,7 @@ services:
     name: mender-api
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements-api.txt
+    buildCommand: pip install -r requirements-api.txt && python scripts/make_demo_video.py
     startCommand: python -m api.server --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/state
     envVars:
